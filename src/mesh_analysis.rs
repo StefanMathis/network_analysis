@@ -53,6 +53,7 @@ analysis.
 pub struct MeshAnalysis {
     network_excitation: NetworkExcitation,
     coefficient_matrix: CoefficientMatrix,
+    current_equation_count: usize,
 
     // Coupling matrices
     edge_to_mesh: Matrix<f64>, // Each row corresponds to a mesh
@@ -97,6 +98,7 @@ impl NetworkAnalysis for MeshAnalysis {
             edge_types,
             network_excitation: NetworkExcitation::new(edge_to_mesh_excitation),
             coefficient_matrix,
+            current_equation_count: number_current_source_meshes,
             edge_to_mesh,
             unknowns_to_edge_currents,
             resistance_coupling,
@@ -132,6 +134,10 @@ impl NetworkAnalysis for MeshAnalysis {
 }
 
 impl NetworkAnalysisPriv for MeshAnalysis {
+    fn current_equation_count(&self) -> usize {
+        self.current_equation_count
+    }
+
     fn calculate_edge_currents_and_voltages(&mut self, threshold: usize) {
         // Edge currents
         crate::linalg::gemv(

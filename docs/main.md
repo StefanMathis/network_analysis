@@ -1,5 +1,5 @@
-> **Feedback welcome!**  
-> Found a bug, missing docs, or have a feature request?  
+> **Feedback welcome!**
+> Found a bug, missing docs, or have a feature request?
 > Please open an issue on
 > [GitHub](https://github.com/StefanMathis/network_analysis.git).
 
@@ -31,7 +31,7 @@ constant. Such a network can be solved directly.
 
 ```rust
 use network_analysis::*;
-use approx; // Needed for result assertion
+use approxim; // Needed for result assertion
 
 /*
 Phase 1: Describe and check the network
@@ -50,7 +50,7 @@ let edges = [
     EdgeListEdge::new(vec![1, 2, 4], vec![2, 3], Type::Voltage),
     EdgeListEdge::new(vec![3, 4], vec![0, 2, 4], Type::Resistance),
     // Edge 2 is parallel to edge 0
-    EdgeListEdge::new(vec![0, 3], vec![0, 1, 4], Type::Resistance), 
+    EdgeListEdge::new(vec![0, 3], vec![0, 1, 4], Type::Resistance),
     EdgeListEdge::new(vec![0, 2], vec![1, 4], Type::Resistance),
     EdgeListEdge::new(vec![0, 1, 2], vec![1, 3], Type::Voltage),
 ];
@@ -72,7 +72,7 @@ for now.
 let current_exc = CurrentSources::none();
 
 // Voltage excitation 0: 2 V, voltage excitation 4: 1 V
-let voltage_src = VoltageSources::Slice(&[2.0, 0.0, 0.0, 0.0, 1.0]); 
+let voltage_src = VoltageSources::Slice(&[2.0, 0.0, 0.0, 0.0, 1.0]);
 let resistances = Resistances::Slice(&[0.0, 1.0, 2.0, 2.0, 0.0]);
 let config = SolverConfig::default();
 
@@ -98,11 +98,11 @@ e.g. the current through the resistances / edges.
 for solution in [solution_mesh, solution_nodal].into_iter() {
     let c = solution.currents().to_vec();
     // As expected, the current goes from target to source
-    approx::assert_abs_diff_eq!(c[0], -1.5, epsilon = 1e-3); 
-    approx::assert_abs_diff_eq!(c[1], -1.0, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[2], -1.0, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[3], -0.5, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[4], -0.5, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[0], -1.5, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[1], -1.0, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[2], -1.0, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[3], -0.5, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[4], -0.5, epsilon = 1e-3);
 
     /*
     According to Kirchhoff's law, the sum of the currents going into and out of
@@ -111,9 +111,9 @@ for solution in [solution_mesh, solution_nodal].into_iter() {
     0 = i0 - i2 - i3
     0 = -i1 + i3 + i4
     */
-    approx::assert_abs_diff_eq!(0.0, -c[0] + c[1] + c[2] - c[4], epsilon = 1e-3); 
-    approx::assert_abs_diff_eq!(0.0, c[0] - c[2] - c[3], epsilon = 1e-3); 
-    approx::assert_abs_diff_eq!(0.0, -c[1] + c[3] + c[4], epsilon = 1e-3); 
+    approxim::assert_abs_diff_eq!(0.0, -c[0] + c[1] + c[2] - c[4], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, c[0] - c[2] - c[3], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, -c[1] + c[3] + c[4], epsilon = 1e-3);
 }
 ```
 
@@ -129,7 +129,7 @@ iterations needed can be read out from the returned solution object.
 
 ```rust
 use network_analysis::*;
-use approx; // Needed for result assertion
+use approxim; // Needed for result assertion
 
 let edges = [
     EdgeListEdge::new(vec![1, 2, 4], vec![2, 3], Type::Voltage),
@@ -152,11 +152,11 @@ towards +/- infinity, this function becomes k1 + k0.
 let current_exc = CurrentSources::none();
 
 // Magnetic voltage excitation 0: 2 A, magnetic voltage excitation 4: 1 A
-let voltage_src = VoltageSources::Slice(&[2.0, 0.0, 0.0, 0.0, 1.0]); 
+let voltage_src = VoltageSources::Slice(&[2.0, 0.0, 0.0, 0.0, 1.0]);
 let resistances = Resistances::Function(&|mut args: FunctionArgs<'_>| {
     for (idx, res) in args.edge_value_and_type.iter_mut() {
         // k0 = 0.5; k1 = 2.0; k2 = -0.2
-        *res = 0.5 + 2.0 * (1.0 - (-0.2 * (args.edge_currents[idx]).abs()).exp()); 
+        *res = 0.5 + 2.0 * (1.0 - (-0.2 * (args.edge_currents[idx]).abs()).exp());
     }
 });
 let config = SolverConfig::default();
@@ -173,19 +173,19 @@ let solution_nodal = nodal_analysis
     .expect("solvable");
 
 // How many iterations were needed with the mesh analysis method?
-assert_eq!(solution_mesh.iter_count(), 24);
+assert_eq!(solution_mesh.iter_count(), 10);
 
 // How many iterations were needed with the nodal analysis method?
-assert_eq!(solution_nodal.iter_count(), 24);
+assert_eq!(solution_nodal.iter_count(), 37);
 
 // Both methods produce the same result
 for solution in [solution_mesh, solution_nodal].into_iter() {
     let c = solution.currents();
-    approx::assert_abs_diff_eq!(c[0], -2.919, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[1], -1.112, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[2], -1.807, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[3], -1.112, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[4], 0.0, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[0], -2.919, epsilon = 2e-3);
+    approxim::assert_abs_diff_eq!(c[1], -1.112, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[2], -1.807, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[3], -1.112, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[4], 0.0, epsilon = 1e-3);
 
     /*
     According to Kirchhoff's law, the sum of the currents going into and out of
@@ -194,9 +194,9 @@ for solution in [solution_mesh, solution_nodal].into_iter() {
     0 = i0 - i2 - i3
     0 = -i1 + i3 + i4
     */
-    approx::assert_abs_diff_eq!(0.0, -c[0] + c[1] + c[2] - c[4], epsilon = 1e-3); 
-    approx::assert_abs_diff_eq!(0.0, c[0] - c[2] - c[3], epsilon = 1e-3); 
-    approx::assert_abs_diff_eq!(0.0, -c[1] + c[3] + c[4], epsilon = 1e-3); 
+    approxim::assert_abs_diff_eq!(0.0, -c[0] + c[1] + c[2] - c[4], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, c[0] - c[2] - c[3], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, -c[1] + c[3] + c[4], epsilon = 1e-3);
 }
 ```
 
@@ -213,7 +213,7 @@ current. Examples: Electrical, magnetic, thermal resistance
 * **Voltage _U_**: Describes the potential drop over a network element.
 Examples: Electrical and magnetic voltage, temperature drop
 
-These three quantities are related to each other via $R \cdot I = U$. 
+These three quantities are related to each other via $R \cdot I = U$.
 
 This crate uses the
 [petgraph](<https://docs.rs/petgraph/0.8.3/petgraph/index.html>) crate and

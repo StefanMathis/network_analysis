@@ -45,19 +45,19 @@ fn verify_circuit(solution: &Solution<'_>) {
     let c = &solution.currents();
 
     // Kirchhoff's voltage law, sum of voltages must be zero.
-    approx::assert_abs_diff_eq!(0.0, v[0] + v[1] + v[2] + v[3], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, v[0] + v[1] + v[2] + v[3], epsilon = 1e-3);
 
     // Simple loop, current flow is equal in direction all the way around.
-    approx::assert_abs_diff_eq!(c[0], -0.002, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[1], -0.002, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[2], -0.002, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(c[3], -0.002, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[0], -0.002, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[1], -0.002, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[2], -0.002, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(c[3], -0.002, epsilon = 1e-3);
 
     // 3 resistors take 1/3 of 6 volts = 2 volts.
-    approx::assert_abs_diff_eq!(v[0], -2.0, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(v[1], -2.0, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(v[2], -2.0, epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(v[3], 6.0, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(v[0], -2.0, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(v[1], -2.0, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(v[2], -2.0, epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(v[3], 6.0, epsilon = 1e-3);
 }
 
 fn analyze<T: NetworkAnalysis>(analyzer: &mut T) -> Solution<'_> {

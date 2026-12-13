@@ -104,12 +104,12 @@ mod tests {
             buf_fx.as_mut_slice(),
             closure,
         );
-        approx::assert_abs_diff_eq!(jacobian[0], 2.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[1], 0.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[2], 2.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[3], 0.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[4], 4.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[5], 1.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[0], 2.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[1], 0.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[2], 2.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[3], 0.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[4], 4.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[5], 1.0, epsilon = 1e-15);
     }
 
     #[test]
@@ -142,11 +142,11 @@ mod tests {
             buf_fx.as_mut_slice(),
             function,
         );
-        approx::assert_abs_diff_eq!(jacobian[0], 2.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[1], 0.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[2], 2.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[3], 0.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[4], 4.0, epsilon = 1e-15);
-        approx::assert_abs_diff_eq!(jacobian[5], 1.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[0], 2.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[1], 0.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[2], 2.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[3], 0.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[4], 4.0, epsilon = 1e-15);
+        approxim::assert_abs_diff_eq!(jacobian[5], 1.0, epsilon = 1e-15);
     }
 }

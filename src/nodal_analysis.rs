@@ -129,6 +129,10 @@ impl NetworkAnalysis for NodalAnalysis {
 }
 
 impl NetworkAnalysisPriv for NodalAnalysis {
+    fn current_equation_count(&self) -> usize {
+        self.edge_to_node.nrows()
+    }
+
     fn calculate_edge_currents_and_voltages(&mut self, threshold: usize) {
         // Edge voltages
         crate::linalg::gemv(

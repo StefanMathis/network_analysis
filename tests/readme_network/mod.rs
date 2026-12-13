@@ -35,9 +35,9 @@ pub fn current_sum_check(solution: &Solution) {
     0 = i0 - i2 - i3
     0 = -i1 + i3 + i4
     */
-    approx::assert_abs_diff_eq!(0.0, -c[1] + c[2] + c[4] - c[5], epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(0.0, c[0] - c[2] - c[3], epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(0.0, c[3] - c[4] + c[6], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, -c[1] + c[2] + c[4] - c[5], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, c[0] - c[2] - c[3], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, c[3] - c[4] + c[6], epsilon = 1e-3);
 }
 
 pub fn voltage_sum_check(solution: &Solution) {
@@ -52,10 +52,10 @@ pub fn voltage_sum_check(solution: &Solution) {
     0 = v2 - v4 - v3
     0 = v4 + v5 + v6
      */
-    approx::assert_abs_diff_eq!(0.0, v[0] + v[1] + v[2], epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(0.0, v[0] + v[3] - v[6] - v[5] + v[1], epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(0.0, v[0] + v[3] + v[4] + v[1], epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(0.0, v[2] + v[5] + v[6] - v[3], epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(0.0, v[2] - v[4] - v[3], epsilon = 1e-3);
-    approx::assert_abs_diff_eq!(0.0, v[4] + v[5] + v[6], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, v[0] + v[1] + v[2], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, v[0] + v[3] - v[6] - v[5] + v[1], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, v[0] + v[3] + v[4] + v[1], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, v[2] + v[5] + v[6] - v[3], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, v[2] - v[4] - v[3], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, v[4] + v[5] + v[6], epsilon = 1e-3);
 }

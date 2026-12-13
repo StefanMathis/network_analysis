@@ -17,7 +17,6 @@ This module contains the following elements:
 use crate::matrix::Matrix;
 use crate::{MatrixView, MatrixViewMut};
 use crate::{Type, finite_diff::central_jacobian, network::Network};
-use approx::ulps_eq;
 use rayon::prelude::*;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -514,7 +513,7 @@ pub trait NetworkAnalysis: Sized {
 
     ```
     use std::collections::HashMap;
-    use approx; // Needed for result assertion
+    use approxim; // Needed for result assertion
     use network_analysis::*;
 
     // Problem definition
@@ -563,7 +562,7 @@ pub trait NetworkAnalysis: Sized {
          .expect("can be solved");
 
     // How many iterations were needed?
-    assert_eq!(solution_mesh.iter_count(), 7);
+    assert_eq!(solution_mesh.iter_count(), 2);
 
     let mut nodal_analysis = NodalAnalysis::new(&network);
      let solution_nodal = nodal_analysis
@@ -571,13 +570,13 @@ pub trait NetworkAnalysis: Sized {
          .expect("can be solved");
 
     // How many iterations were needed?
-    assert_eq!(solution_nodal.iter_count(), 7);
+    assert_eq!(solution_nodal.iter_count(), 10);
 
     for solution in [solution_mesh, solution_nodal].into_iter() {
         // Check the resistances
         let r: HashMap<_, _> = solution.resistances_and_indices().iter().collect();
         assert_eq!(r[&1], 1.0);
-        approx::assert_abs_diff_eq!(r[&6], 1.532, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(r[&6], 1.532, epsilon = 1e-3);
 
         // Edge currents of 0, 1 and 5 are forced to be equal to the value of the current excitation
         assert_eq!(solution.currents()[0], 2.0);
@@ -585,14 +584,14 @@ pub trait NetworkAnalysis: Sized {
         assert_eq!(solution.currents()[5], 2.0);
 
         // Edge currents of 2, 3 and 4 are identical because of Kirchhoffs's law
-        approx::assert_abs_diff_eq!(solution.currents()[2], 2.283, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(solution.currents()[3], 2.283, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(solution.currents()[4], 2.283, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(solution.currents()[2], 2.283, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(solution.currents()[3], 2.283, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(solution.currents()[4], 2.283, epsilon = 1e-3);
 
         // Kirchhoff's current law is fulfilled: Current through edge 6 is the difference
         // between the current through the edges 0, 1 and 5 and the current through the
         // edges 2, 3 and 4
-        approx::assert_abs_diff_eq!(solution.currents()[6], -0.283, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(solution.currents()[6], -0.283, epsilon = 1e-3);
     }
     ```
     */
@@ -837,6 +836,9 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
     */
     fn calculate_edge_currents_and_voltages(&mut self, threshold: usize);
 
+    /// Number of leading system equations expressed in amperes.
+    fn current_equation_count(&self) -> usize;
+
     /**
     Provides access to internals of the [`MeshAnalysis`] and [`NodalAnalysis`].
      */
@@ -866,6 +868,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
         mut jacobian: Option<&mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError> {
+        let current_equation_count = self.current_equation_count();
         // Limit scope of split_mut borrows.
         {
             let (network_excitation, _, _, _, _, edge_types, buf) = self.split_mut();
@@ -1052,7 +1055,11 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
 
                 // Check the maximum change of resistances, elementwise. If all changes
                 // are below a threshold defined by ϵ, the loop is stopped.
-                if config.is_root(buf.f_x.as_slice()) {
+                if config.is_root(
+                    buf.f_x.as_slice(),
+                    network_excitation.network().as_slice(),
+                    current_equation_count,
+                ) {
                     break;
                 }
 
@@ -1185,9 +1192,23 @@ The default values given for each field are used in the implementation of the
 
 This struct can be serialized / deserialized via the
 [serde](https://crates.io/crates/serde) crate if the `serde` feature is enabled.
+
+Iteration stops when every equation residual `rᵢ = (A x - b)ᵢ` satisfies
+`|rᵢ| <= atolᵢ + relative_tolerance * max(|(A x)ᵢ|, |bᵢ|)`.
+`atolᵢ` is `absolute_current_tolerance` for current-equation rows and
+`absolute_voltage_tolerance` for voltage-equation rows. In mesh analysis,
+current-source mesh equations come first, followed by voltage equations. In
+nodal analysis, node current-balance equations come first, followed by
+voltage-source equations. These are SPICE-like tolerances, not a claim of full
+SPICE convergence semantics. Their naming and use are inspired by the
+`RELTOL`, `ABSTOL`, and `VNTOL` tolerances documented in the
+[ngspice User's Manual, §1.4, “Convergence”](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml#magicparlabel-269).
+The solver applies them to equation residuals; ngspice's convergence checks
+are not identical.
 */
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct SolverConfig {
     /**
     This value is used to create a "zeroth" iteration value which is necessary
@@ -1195,18 +1216,15 @@ pub struct SolverConfig {
     if the solver does not converge. Default is 0.9.
      */
     pub prev_value_variation: f64,
-    /**
-    The Newton-Raphson algorithmus used in the implementations of
-    [`NetworkAnalysis`] uses the [`ulps_eq`] from the [approx] crate in order to
-    determine whether the root has been found with sufficient precision (i.e.,
-    `f(x_0) == 0` is approximately fulfilled). [`ulps_eq`] uses both an absolute
-    difference check (using the `epsilon` field) and an ULPs (using `max_ulps`
-    field) comparison. For the former check, is used. Default is the square root
-    of the machine precision (`std::f64::EPSILON.sqrt()`).
-     */
-    pub epsilon: f64,
-    /// See `epsilon`. Default is 4.
-    pub max_ulps: u32,
+    /// Relative residual tolerance, inspired by ngspice's `RELTOL`. Default is
+    /// `1e-3`.
+    pub relative_tolerance: f64,
+    /// Absolute tolerance for current equations, in amperes, inspired by
+    /// ngspice's `ABSTOL`. Default is `1e-12`.
+    pub absolute_current_tolerance: f64,
+    /// Absolute tolerance for voltage equations, in volts, inspired by
+    /// ngspice's `VNTOL`. Default is `1e-6`.
+    pub absolute_voltage_tolerance: f64,
     /// Maximum number of iterations of the underlying Newton-Raphson solver.
     /// When `maxiter` is exceeded, the solver terminates with an error. Default
     /// is 200.
@@ -1292,18 +1310,34 @@ impl Default for ParallelismThresholds {
 
 impl SolverConfig {
     /**
-    Asserts that the input vector is approximately zero.
+    Tests whether each residual satisfies the absolute and relative convergence
+    criterion for its equation type.
     */
     #[inline]
-    pub(crate) fn is_root(&self, x: &[f64]) -> bool {
-        x.iter().all(|x| {
-            ulps_eq!(
-                x.abs(),
-                0.0,
-                epsilon = self.epsilon,
-                max_ulps = self.max_ulps
-            )
-        })
+    pub(crate) fn is_root(
+        &self,
+        residuals: &[f64],
+        excitations: &[f64],
+        current_equation_count: usize,
+    ) -> bool {
+        residuals
+            .iter()
+            .zip(excitations)
+            .enumerate()
+            .all(|(row, (&residual, &excitation))| {
+                let lhs = residual + excitation;
+                if !residual.is_finite() || !excitation.is_finite() || !lhs.is_finite() {
+                    return false;
+                }
+
+                let absolute_tolerance = if row < current_equation_count {
+                    self.absolute_current_tolerance
+                } else {
+                    self.absolute_voltage_tolerance
+                };
+                let scale = lhs.abs().max(excitation.abs());
+                residual.abs() <= absolute_tolerance + self.relative_tolerance * scale
+            })
     }
 }
 
@@ -1315,8 +1349,9 @@ impl Default for SolverConfig {
     fn default() -> Self {
         Self {
             prev_value_variation: 0.9,
-            epsilon: f64::EPSILON.sqrt(),
-            max_ulps: 4,
+            relative_tolerance: 1e-3,
+            absolute_current_tolerance: 1e-12,
+            absolute_voltage_tolerance: 1e-6,
             maxiter: 200,
             finite_difference_stepwidth: f64::EPSILON.sqrt(),
             dampening: 1.0,
@@ -1670,7 +1705,7 @@ linear algebra operations.
 
 The following example shows how to write a custom Jacobian calculation function.
 ```
-use approx; // Needed for result assertion
+use approxim; // Needed for result assertion
 use network_analysis::*;
 
 // Problem definition
@@ -1752,7 +1787,7 @@ let sol = mesh_analysis
     .solve(resistances, EdgeValueInputs::None(PhantomData), voltages, &config)
     .expect("can be solved");
 let edge_currents_fd = sol.currents().to_vec();
-assert_eq!(sol.iter_count(), 119);
+assert_eq!(sol.iter_count(), 43);
 
 // Solving with analytical Jacobian
 let mut jacobian = calc_jacobian;
@@ -1761,10 +1796,10 @@ let sol = mesh_analysis
     .solve(resistances, EdgeValueInputs::None(PhantomData), voltages, &config)
     .expect("can be solved");
 let edge_currents_an = sol.currents().to_vec();
-assert_eq!(sol.iter_count(), 34);
+assert_eq!(sol.iter_count(), 14);
 
 for (curr_fd, curr_an) in edge_currents_fd.iter().cloned().zip(edge_currents_an.iter().cloned()) {
-    approx::assert_abs_diff_eq!(curr_fd, curr_an, epsilon = 1e-6);
+    approxim::assert_abs_diff_eq!(curr_fd, curr_an, epsilon = 1e-3);
 }
 ```
 */
@@ -2270,6 +2305,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn solver_convergence_uses_current_and_voltage_tolerances() {
+        let config = SolverConfig::default();
+
+        assert!(config.is_root(&[5e-13, 5e-7], &[0.0, 0.0], 1));
+        assert!(!config.is_root(&[5e-7, 5e-13], &[0.0, 0.0], 1));
+    }
+
+    #[test]
+    fn solver_convergence_uses_relative_tolerance() {
+        let config = SolverConfig::default();
+
+        assert!(config.is_root(&[0.5], &[1_000.0], 1));
+        assert!(!config.is_root(&[2.0], &[1_000.0], 1));
+    }
+
+    #[test]
     fn test_network_excitation() {
         fn test_network_excitation_inner(
             first_curr: CurrentSources,
@@ -2386,14 +2437,14 @@ mod tests {
         let res = coefficient_matrix
             .calculate(&[1.5, 0.5, 2.7, 0.1], ParallelismThresholds::sequential());
 
-        approx::assert_abs_diff_eq!(res[(0, 0)], 1.0, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(res[(1, 0)], 0.0, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(res[(2, 0)], 0.0, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(res[(0, 1)], 0.0, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(res[(1, 1)], 3.3, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(res[(2, 1)], -1.5, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(res[(0, 2)], 0.0, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(res[(1, 2)], -1.5, epsilon = 1e-3);
-        approx::assert_abs_diff_eq!(res[(2, 2)], 2.0, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(res[(0, 0)], 1.0, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(res[(1, 0)], 0.0, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(res[(2, 0)], 0.0, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(res[(0, 1)], 0.0, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(res[(1, 1)], 3.3, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(res[(2, 1)], -1.5, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(res[(0, 2)], 0.0, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(res[(1, 2)], -1.5, epsilon = 1e-3);
+        approxim::assert_abs_diff_eq!(res[(2, 2)], 2.0, epsilon = 1e-3);
     }
 }

@@ -12,7 +12,7 @@ fn example_network_creation(exc: [Type; 3]) -> Network {
 
 fn example_network_sum_check(solution: &Solution<'_>) {
     let c = solution.currents();
-    approx::assert_abs_diff_eq!(0.0, c[0] + c[1] + c[2], epsilon = 1e-3);
+    approxim::assert_abs_diff_eq!(0.0, c[0] + c[1] + c[2], epsilon = 1e-3);
 }
 
 #[test]
@@ -34,14 +34,14 @@ fn test_constant_resistances_single_constant_voltage_source() {
 
         assert_eq!(solution.iter_count(), 0);
 
-        approx::assert_abs_diff_eq!(solution.currents()[0], -2.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.currents()[1], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.currents()[2], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.currents()[0], -2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.currents()[1], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.currents()[2], 1.0, epsilon = 0.001);
 
         // Since the resistances are 1, the voltages are equal to the currents
-        approx::assert_abs_diff_eq!(solution.voltages()[0], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.voltages()[1], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.voltages()[2], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.voltages()[0], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.voltages()[1], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.voltages()[2], 1.0, epsilon = 0.001);
 
         example_network_sum_check(&solution);
     }
@@ -69,14 +69,14 @@ fn test_constant_resistances_single_constant_current_source() {
 
         assert_eq!(solution.iter_count(), 0);
 
-        approx::assert_abs_diff_eq!(solution.currents()[0], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.currents()[1], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.currents()[2], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.currents()[0], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.currents()[1], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.currents()[2], -0.5, epsilon = 0.001);
 
         // Since the resistances are 1, the voltages are equal to the currents
-        approx::assert_abs_diff_eq!(solution.voltages()[0], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.voltages()[1], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.voltages()[2], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.voltages()[0], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.voltages()[1], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.voltages()[2], -0.5, epsilon = 0.001);
 
         example_network_sum_check(&solution);
     }
@@ -104,14 +104,14 @@ fn test_constant_resistances_two_constant_current_sources() {
 
         assert_eq!(solution.iter_count(), 0);
 
-        approx::assert_abs_diff_eq!(solution.currents()[0], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.currents()[1], -2.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.currents()[2], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.currents()[0], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.currents()[1], -2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.currents()[2], 1.0, epsilon = 0.001);
 
         // Since the resistances are 1, the voltages are equal to the currents
-        approx::assert_abs_diff_eq!(solution.voltages()[0], -2.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.voltages()[1], -2.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(solution.voltages()[2], -2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.voltages()[0], -2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.voltages()[1], -2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(solution.voltages()[2], -2.0, epsilon = 0.001);
 
         example_network_sum_check(&solution);
     }

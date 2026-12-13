@@ -23,22 +23,22 @@ fn test_resistances_single_current_source() {
         assert_eq!(solution.iter_count(), 0);
 
         let c = solution.currents();
-        approx::assert_abs_diff_eq!(c[0], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[1], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[2], 0.6, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[3], 0.4, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[4], 0.2, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[5], -0.2, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[6], -0.2, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[0], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[1], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[2], 0.6, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[3], 0.4, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[4], 0.2, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[5], -0.2, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[6], -0.2, epsilon = 0.001);
 
         let v = solution.voltages();
-        approx::assert_abs_diff_eq!(v[0], -1.6, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[1], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[2], 0.6, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[3], 0.4, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[4], 0.2, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[5], 0.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[6], -0.2, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[0], -1.6, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[1], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[2], 0.6, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[3], 0.4, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[4], 0.2, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[5], 0.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[6], -0.2, epsilon = 0.001);
 
         current_sum_check(&solution);
         voltage_sum_check(&solution);
@@ -68,23 +68,23 @@ fn test_resistances_multiple_current_sources() {
         assert_eq!(solution.iter_count(), 0);
 
         let c = solution.currents();
-        approx::assert_abs_diff_eq!(c[0], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[1], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[2], 1.333, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[3], -0.333, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[4], 1.666, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[5], 2.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[6], 2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[0], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[1], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[2], 1.333, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[3], -0.333, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[4], 1.666, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[5], 2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[6], 2.0, epsilon = 0.001);
 
         // Since the resistances are 1, the voltages are equal to the currents (except at the voltage sources)
         let v = solution.voltages();
-        approx::assert_abs_diff_eq!(v[0], -2.333, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[1], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[2], 1.333, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[3], -0.333, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[4], 1.666, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[5], -3.666, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[6], 2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[0], -2.333, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[1], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[2], 1.333, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[3], -0.333, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[4], 1.666, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[5], -3.666, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[6], 2.0, epsilon = 0.001);
 
         current_sum_check(&solution);
         voltage_sum_check(&solution);
@@ -114,23 +114,23 @@ fn test_resistances_single_voltage_source() {
         assert_eq!(solution.iter_count(), 0);
 
         let c = solution.currents();
-        approx::assert_abs_diff_eq!(c[0], -0.625, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[1], -0.625, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[2], -0.375, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[3], -0.25, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[4], -0.125, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[5], 0.125, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[6], 0.125, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[0], -0.625, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[1], -0.625, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[2], -0.375, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[3], -0.25, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[4], -0.125, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[5], 0.125, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[6], 0.125, epsilon = 0.001);
 
         // Since the resistances are 1, the voltages are equal to the currents (except at the voltage sources)
         let v = solution.voltages();
-        approx::assert_abs_diff_eq!(v[0], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[1], -0.625, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[2], -0.375, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[3], -0.25, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[4], -0.125, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[5], 0.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[6], 0.125, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[0], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[1], -0.625, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[2], -0.375, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[3], -0.25, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[4], -0.125, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[5], 0.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[6], 0.125, epsilon = 0.001);
 
         current_sum_check(&solution);
         voltage_sum_check(&solution);
@@ -160,23 +160,23 @@ fn test_resistances_multiple_voltage_sources() {
         assert_eq!(solution.iter_count(), 0);
 
         let c = solution.currents();
-        approx::assert_abs_diff_eq!(c[0], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[1], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[2], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[3], 0.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[4], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[5], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[6], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[0], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[1], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[2], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[3], 0.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[4], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[5], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[6], -0.5, epsilon = 0.001);
 
         // Since the resistances are 1, the voltages are equal to the currents (except at the voltage sources)
         let v = solution.voltages();
-        approx::assert_abs_diff_eq!(v[0], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[1], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[2], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[3], 0.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[4], -0.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[5], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[6], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[0], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[1], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[2], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[3], 0.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[4], -0.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[5], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[6], -0.5, epsilon = 0.001);
 
         current_sum_check(&solution);
         voltage_sum_check(&solution);
@@ -200,23 +200,23 @@ fn test_resistances_multiple_voltage_sources() {
         assert_eq!(solution.iter_count(), 0);
 
         let c = solution.currents();
-        approx::assert_abs_diff_eq!(c[0], -0.375, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[1], -0.375, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[2], -0.625, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[3], 0.25, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[4], -0.875, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[5], -1.125, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[6], -1.125, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[0], -0.375, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[1], -0.375, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[2], -0.625, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[3], 0.25, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[4], -0.875, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[5], -1.125, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[6], -1.125, epsilon = 0.001);
 
         // Since the resistances are 1, the voltages are equal to the currents (except at the voltage sources)
         let v = solution.voltages();
-        approx::assert_abs_diff_eq!(v[0], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[1], -0.375, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[2], -0.625, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[3], 0.25, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[4], -0.875, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[5], 2.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[6], -1.125, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[0], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[1], -0.375, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[2], -0.625, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[3], 0.25, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[4], -0.875, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[5], 2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[6], -1.125, epsilon = 0.001);
 
         current_sum_check(&solution);
         voltage_sum_check(&solution);
@@ -240,23 +240,23 @@ fn test_resistances_multiple_voltage_sources() {
         assert_eq!(solution.iter_count(), 0);
 
         let c = solution.currents();
-        approx::assert_abs_diff_eq!(c[0], 1.75, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[1], 1.75, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[2], 0.25, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[3], 1.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[4], -1.25, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[5], -2.75, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[6], -2.75, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[0], 1.75, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[1], 1.75, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[2], 0.25, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[3], 1.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[4], -1.25, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[5], -2.75, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[6], -2.75, epsilon = 0.001);
 
         // Since the resistances are 1, the voltages are equal to the currents (except at the voltage sources)
         let v = solution.voltages();
-        approx::assert_abs_diff_eq!(v[0], -2.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[1], 1.75, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[2], 0.25, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[3], 1.5, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[4], -1.25, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[5], 4.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[6], -2.75, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[0], -2.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[1], 1.75, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[2], 0.25, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[3], 1.5, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[4], -1.25, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[5], 4.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[6], -2.75, epsilon = 0.001);
 
         current_sum_check(&solution);
         voltage_sum_check(&solution);
@@ -290,23 +290,23 @@ fn test_resistances_current_and_voltage_sources() {
         assert_eq!(solution.iter_count(), 0);
 
         let c = solution.currents();
-        approx::assert_abs_diff_eq!(c[0], -1.6, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[1], -1.6, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[2], 0.6, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[3], -2.2, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[4], 2.8, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[5], 5.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(c[6], 5.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[0], -1.6, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[1], -1.6, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[2], 0.6, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[3], -2.2, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[4], 2.8, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[5], 5.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(c[6], 5.0, epsilon = 0.001);
 
         // Since the resistances are 1, the voltages are equal to the currents (except at the voltage sources)
         let v = solution.voltages();
-        approx::assert_abs_diff_eq!(v[0], 1.0, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[1], -1.6, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[2], 0.6, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[3], -2.2, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[4], 2.8, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[5], -7.8, epsilon = 0.001);
-        approx::assert_abs_diff_eq!(v[6], 5.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[0], 1.0, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[1], -1.6, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[2], 0.6, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[3], -2.2, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[4], 2.8, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[5], -7.8, epsilon = 0.001);
+        approxim::assert_abs_diff_eq!(v[6], 5.0, epsilon = 0.001);
 
         current_sum_check(&solution);
         voltage_sum_check(&solution);

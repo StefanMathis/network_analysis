@@ -23,7 +23,7 @@ pub fn network_creation(first_exc_is_voltage: bool, second_exc_is_voltage: bool)
         EdgeListEdge::new(vec![1, 2, 4], vec![6], second_edge),
         EdgeListEdge::new(vec![5], vec![3, 4], Type::Resistance),
     ];
-    return Network::from_edge_list_edges(edges.as_slice()).expect("this is a valid network");
+    Network::from_edge_list_edges(edges.as_slice()).expect("this is a valid network")
 }
 
 pub fn current_sum_check(solution: &Solution) {

@@ -23,9 +23,10 @@ fn constructors_validate_shape() {
 fn mutable_constructors_validate_shape() {
     let mut values = [1.0, 4.0, 2.0, 5.0, 3.0, 6.0];
 
-    let matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
-    assert_eq!(matrix.shape(), (2, 3));
-    drop(matrix);
+    {
+        let matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+        assert_eq!(matrix.shape(), (2, 3));
+    }
 
     assert!(MatrixViewMut::from_column_slice(&mut values, 3, 3).is_none());
     assert!(MatrixViewMut::from_column_slice_with_stride(&mut values, 2, 3, 2).is_some());

@@ -297,11 +297,11 @@ impl EdgeListEdge {
     Creates a new instance of `Self` from its components.
      */
     pub fn new(source: Vec<usize>, target: Vec<usize>, edge_type: Type) -> Self {
-        return Self {
+        Self {
             source,
             target,
             edge_type,
-        };
+        }
     }
 }
 
@@ -377,11 +377,11 @@ impl NodeEdge {
     Creates a new instance of `Self` from its components.
      */
     pub fn new(source: usize, target: usize, edge_type: Type) -> Self {
-        return Self {
+        Self {
             source,
             target,
             edge_type,
-        };
+        }
     }
 }
 
@@ -483,9 +483,9 @@ impl<'de> Deserialize<'de> for Network {
             return Self::from_edge_list_edges(coll.as_slice()).map_err(serde::de::Error::custom);
         }
 
-        return Err(serde::de::Error::custom(
+        Err(serde::de::Error::custom(
             "can only deserialize from the following types: Vec<NodeEdge>, Vec<EdgeListEdge>",
-        ));
+        ))
     }
 }
 
@@ -531,22 +531,22 @@ impl Network {
         for branch in spanning_tree.independent_branches.iter() {
             let mut first_current_source: Option<EdgeIndex> = None;
             for edge in branch.edges.iter().cloned() {
-                if let Some(edge_type) = graph.edge_weight(edge) {
-                    if *edge_type == Type::Current {
-                        /*
-                        If the branch already contains another current source, condition 4 is failed
-                         */
-                        match first_current_source {
-                            Some(first_edge) => {
-                                return Err(BuildError::TwoCurrentExcitations {
-                                    first_edge,
-                                    second_edge: edge,
-                                    graph,
-                                });
-                            }
-                            None => {
-                                first_current_source = Some(edge);
-                            }
+                if let Some(edge_type) = graph.edge_weight(edge)
+                    && *edge_type == Type::Current
+                {
+                    /*
+                    If the branch already contains another current source, condition 4 is failed
+                     */
+                    match first_current_source {
+                        Some(first_edge) => {
+                            return Err(BuildError::TwoCurrentExcitations {
+                                first_edge,
+                                second_edge: edge,
+                                graph,
+                            });
+                        }
+                        None => {
+                            first_current_source = Some(edge);
                         }
                     }
                 }
@@ -596,7 +596,7 @@ impl Network {
             }
         }
 
-        return Ok(Self(graph));
+        Ok(Self(graph))
     }
 
     /**
@@ -625,7 +625,7 @@ impl Network {
             let target = NodeIndex::new(edge.target);
             graph.add_edge(source, target, edge.edge_type); // Note that this method allows parallel edges!
         }
-        return Self::new(graph);
+        Self::new(graph)
     }
 
     /**
@@ -652,7 +652,7 @@ impl Network {
         let mut free_node_tag: usize = 0;
 
         // Populate edges
-        for (edge_tag, (mut edge_by_node, edge_by_edge)) in node_edges
+        for (edge_tag, (edge_by_node, edge_by_edge)) in node_edges
             .iter_mut()
             .zip(edge_list_edges.iter())
             .enumerate()
@@ -666,7 +666,7 @@ impl Network {
             {
                 // Create a temporary node from the 'source' or 'target' side of the edge
                 let mut edges_connected_to_this_node = side.to_vec(); // All edges listed as connected to the current edge
-                edges_connected_to_this_node.push(edge_tag.try_into().unwrap()); // add the current edge itself, which has the tag "i"
+                edges_connected_to_this_node.push(edge_tag); // add the current edge itself, which has the tag "i"
 
                 // Sort the edge vector, this is necessary for later comparison
                 edges_connected_to_this_node.sort_unstable(); // => https://rust-lang-nursery.github.io/rust-cookbook/algorithms/sorting.html
@@ -689,7 +689,7 @@ impl Network {
                 match index {
                     // The node has not been created yet => create it now!
                     None => {
-                        update_edge_by_node(&mut edge_by_node, free_node_tag, i_side);
+                        update_edge_by_node(edge_by_node, free_node_tag, i_side);
                         nodes.push(edges_connected_to_this_node);
 
                         // Now update the free node tag
@@ -697,13 +697,13 @@ impl Network {
                     }
                     // The node does already exist => update the edge with this node
                     Some(existing_node_tag) => {
-                        update_edge_by_node(&mut edge_by_node, existing_node_tag, i_side);
+                        update_edge_by_node(edge_by_node, existing_node_tag, i_side);
                     }
                 }
             }
         }
 
-        return Self::from_node_edges(node_edges.as_slice());
+        Self::from_node_edges(node_edges.as_slice())
     }
 
     /**
@@ -743,7 +743,7 @@ impl Network {
     ```
      */
     pub fn graph(&self) -> &UnGraph<usize, Type> {
-        return &self.0;
+        &self.0
     }
 
     /**
@@ -766,11 +766,10 @@ impl Network {
     ```
      */
     pub fn voltage_source_count(&self) -> usize {
-        return self
-            .0
+        self.0
             .edge_weights()
             .map(|edge_type| (edge_type == &Type::Voltage) as usize)
-            .sum();
+            .sum()
     }
 
     /**
@@ -793,11 +792,10 @@ impl Network {
     ```
      */
     pub fn current_source_count(&self) -> usize {
-        return self
-            .0
+        self.0
             .edge_weights()
             .map(|edge_type| (edge_type == &Type::Current) as usize)
-            .sum();
+            .sum()
     }
 }
 
@@ -849,66 +847,60 @@ pub(crate) fn find_spanning_tree(graph: &UnGraph<usize, Type>) -> SpanningTree {
                 break;
             }
         }
-        match single_edge {
-            Some(edge_index) => {
-                // If this function returns None, the entire network is actually a single mesh
-                match spanning_tree.edge_endpoints(edge_index) {
-                    Some((a, b)) => {
-                        spanning_tree.remove_edge(edge_index);
+        if let Some(edge_index) = single_edge {
+            // If this function returns None, the entire network is actually a single mesh
+            if let Some((a, b)) = spanning_tree.edge_endpoints(edge_index) {
+                spanning_tree.remove_edge(edge_index);
 
-                        // Identify the coupling between previous_edge_index and edge_index
-                        let coupling = {
-                            let (source, target) =
-                                unsafe { graph.edge_endpoints(edge_index).unwrap_unchecked() };
-                            let (prev_source, prev_target) = unsafe {
-                                graph
-                                    .edge_endpoints(*previous_edge_index)
-                                    .unwrap_unchecked()
-                            };
-                            if start_from_source {
-                                prev_source == target // If true, the edges are oriented in the same direction.
-                            } else {
-                                prev_target == source // If true, the edges are oriented in the same direction.
-                            }
-                        };
-
-                        // Add the edge index and the coupling
-                        if start_from_source {
-                            independent_branch.edges.push_front(edge_index);
-                            independent_branch.coupling.push_front(coupling);
-                        } else {
-                            independent_branch.edges.push_back(edge_index);
-                            independent_branch.coupling.push_back(coupling);
-                        }
-
-                        if a == *branch_end_node {
-                            *branch_end_node = b;
-                            return try_remove_adjacent_edge(
-                                graph,
-                                spanning_tree,
-                                independent_branch,
-                                start_from_source,
-                            );
-                        } else {
-                            *branch_end_node = a;
-                            return try_remove_adjacent_edge(
-                                graph,
-                                spanning_tree,
-                                independent_branch,
-                                !start_from_source,
-                            );
-                        }
+                // Identify the coupling between previous_edge_index and edge_index
+                let coupling = {
+                    let (source, target) =
+                        unsafe { graph.edge_endpoints(edge_index).unwrap_unchecked() };
+                    let (prev_source, prev_target) = unsafe {
+                        graph
+                            .edge_endpoints(*previous_edge_index)
+                            .unwrap_unchecked()
+                    };
+                    if start_from_source {
+                        prev_source == target // If true, the edges are oriented in the same direction.
+                    } else {
+                        prev_target == source // If true, the edges are oriented in the same direction.
                     }
-                    None => return (),
+                };
+
+                // Add the edge index and the coupling
+                if start_from_source {
+                    independent_branch.edges.push_front(edge_index);
+                    independent_branch.coupling.push_front(coupling);
+                } else {
+                    independent_branch.edges.push_back(edge_index);
+                    independent_branch.coupling.push_back(coupling);
+                }
+
+                if a == *branch_end_node {
+                    *branch_end_node = b;
+                    try_remove_adjacent_edge(
+                        graph,
+                        spanning_tree,
+                        independent_branch,
+                        start_from_source,
+                    )
+                } else {
+                    *branch_end_node = a;
+                    try_remove_adjacent_edge(
+                        graph,
+                        spanning_tree,
+                        independent_branch,
+                        !start_from_source,
+                    )
                 }
             }
-            None => return (),
         }
     }
 
     fn try_create_new_mesh(
         graph: &UnGraph<usize, Type>,
-        mut spanning_tree: &mut StableUnGraph<usize, Type>,
+        spanning_tree: &mut StableUnGraph<usize, Type>,
         independent_branches: &mut Vec<IndependentBranch>,
         edge_index: EdgeIndex,
     ) {
@@ -931,8 +923,8 @@ pub(crate) fn find_spanning_tree(graph: &UnGraph<usize, Type>) -> SpanningTree {
 
                 // If only one edge is attached to node a or b, this edge belongs to the independent branch as well.
                 // Repeat this process until a node is encountered which features multiple edges connected to it.
-                try_remove_adjacent_edge(graph, &mut spanning_tree, &mut branch, true);
-                try_remove_adjacent_edge(graph, &mut spanning_tree, &mut branch, false);
+                try_remove_adjacent_edge(graph, spanning_tree, &mut branch, true);
+                try_remove_adjacent_edge(graph, spanning_tree, &mut branch, false);
 
                 // Add the edges to the list of independent branches
                 independent_branches.push(branch);
@@ -996,11 +988,11 @@ pub(crate) fn find_spanning_tree(graph: &UnGraph<usize, Type>) -> SpanningTree {
             );
         }
     }
-    return SpanningTree {
+    SpanningTree {
         graph: spanning_tree,
         independent_branches,
         number_current_source_meshes,
-    };
+    }
 }
 
 fn slices_are_identical<T: PartialEq>(va: &[T], vb: &[T]) -> bool {

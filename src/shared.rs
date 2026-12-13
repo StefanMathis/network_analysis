@@ -168,11 +168,11 @@ impl<'a> Solution<'a> {
     resistance.
      */
     pub fn resistances_and_indices(&'a self) -> EdgeValueAndType<'a> {
-        return EdgeValueAndType {
+        EdgeValueAndType {
             values: self.buf.edge_resistances.as_slice(),
             edge_types: self.edge_types,
             value_type: Type::Resistance,
-        };
+        }
     }
 
     /**
@@ -180,14 +180,14 @@ impl<'a> Solution<'a> {
     the corresponding entry in the slice is zero.
      */
     pub fn resistances(&self) -> &[f64] {
-        return self.buf.edge_resistances.as_slice();
+        self.buf.edge_resistances.as_slice()
     }
 
     /**
     Returns all edge currents of the network.
      */
     pub fn currents(&self) -> &[f64] {
-        return self.buf.edge_currents.as_slice();
+        self.buf.edge_currents.as_slice()
     }
 
     /**
@@ -195,7 +195,7 @@ impl<'a> Solution<'a> {
      */
     pub fn voltages(&self) -> &[f64] {
         // Add the voltage excitations
-        return self.buf.edge_voltages.as_slice();
+        self.buf.edge_voltages.as_slice()
     }
 
     /**
@@ -203,14 +203,14 @@ impl<'a> Solution<'a> {
      */
     pub fn edge_types(&self) -> &[Type] {
         // Add the voltage excitations
-        return self.edge_types;
+        self.edge_types
     }
 
     /**
     Returns the number of iterations used during solving.
      */
     pub fn iter_count(&self) -> usize {
-        return self.iter_count;
+        self.iter_count
     }
 }
 
@@ -266,8 +266,7 @@ impl<'a> EdgeValueAndType<'a> {
     ```
      */
     pub fn iter(&self) -> impl Iterator<Item = (usize, f64)> {
-        return self
-            .values
+        self.values
             .iter()
             .cloned()
             .zip(self.edge_types.iter().cloned())
@@ -278,7 +277,7 @@ impl<'a> EdgeValueAndType<'a> {
                 } else {
                     None
                 }
-            });
+            })
     }
 
     /**
@@ -286,8 +285,7 @@ impl<'a> EdgeValueAndType<'a> {
     [`rayon`]).
      */
     pub fn par_iter(&self) -> impl ParallelIterator<Item = (usize, f64)> {
-        return self
-            .values
+        self.values
             .par_iter()
             .cloned()
             .zip(self.edge_types.par_iter().cloned())
@@ -298,7 +296,7 @@ impl<'a> EdgeValueAndType<'a> {
                 } else {
                     None
                 }
-            });
+            })
     }
 }
 
@@ -372,8 +370,7 @@ impl<'a> EdgeValueAndTypeMut<'a> {
     ```
      */
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (usize, &'_ mut f64)> {
-        return self
-            .values
+        self.values
             .iter_mut()
             .zip(self.edge_types.iter().cloned())
             .enumerate()
@@ -383,7 +380,7 @@ impl<'a> EdgeValueAndTypeMut<'a> {
                 } else {
                     None
                 }
-            });
+            })
     }
 
     /**
@@ -391,8 +388,7 @@ impl<'a> EdgeValueAndTypeMut<'a> {
     on [`rayon`]).
      */
     pub fn par_iter_mut(&mut self) -> impl ParallelIterator<Item = (usize, &'_ mut f64)> {
-        return self
-            .values
+        self.values
             .par_iter_mut()
             .zip(self.edge_types.par_iter().cloned())
             .enumerate()
@@ -402,7 +398,7 @@ impl<'a> EdgeValueAndTypeMut<'a> {
                 } else {
                     None
                 }
-            });
+            })
     }
 }
 
@@ -458,8 +454,10 @@ pub trait NetworkAnalysis: Sized {
     - `current_src`: Current excitation of the network, see [`CurrentSources`].
     - `voltage_src`: Voltage excitation of the network, see [`VoltageSources`].
 
-    Additionally, the iteration can be sped up with the following optional
-    arguments:
+    Optional initial values and a custom Jacobian are configured with the
+    [`SolveBuilder`] methods [`with_initial_values`](SolveBuilder::with_initial_values)
+    and [`with_custom_jacobian`](SolveBuilder::with_custom_jacobian). The
+    builder borrows this analysis mutably until solving is complete.
 
     - `initial_edge_resistances`: If provided, these values will be used for the
       initial guess of the edge resistances (in further iterations, the
@@ -474,13 +472,39 @@ pub trait NetworkAnalysis: Sized {
       the initial guess is 0 for all edges. See bullet point
       `initial_edge_resistances` for further information.
     - `jacobian`: Optional callback receiving a mutable Jacobian view and
-      immutable [`State`]. See the documentation of [`State`] for an example for
-      the callback.
+      immutable [`State`]. See the documentation of [`State`] for an example.
 
     Lastly, the Newton-Raphson algorithm requires some configuration parameters:
 
     - `config`: See [`SolverConfig`]. This struct provides reasonable defaults
       via its [`Default`] implementation.
+
+    The ordinary call uses the solver's default initial values and a
+    finite-difference Jacobian:
+
+    ```
+    # use network_analysis::*;
+    # fn example(
+    #     analysis: &mut MeshAnalysis,
+    #     resistances: Resistances<'_>,
+    #     currents: CurrentSources<'_>,
+    #     voltages: VoltageSources<'_>,
+    #     config: &SolverConfig,
+    # ) -> Result<(), SolveError> {
+    analysis.solve(resistances, currents, voltages, config)?;
+    # Ok(())
+    # }
+    ```
+
+    To provide initial values and a custom Jacobian, configure them
+    independently in the fluent builder chain:
+
+    ```ignore
+    analysis
+        .with_initial_values(&initial_edge_resistances, &initial_edge_currents)
+        .with_custom_jacobian(&mut jacobian)
+        .solve(resistances, currents, voltages, &config)?;
+    ```
 
     # Examples
 
@@ -534,13 +558,17 @@ pub trait NetworkAnalysis: Sized {
     // =====================================================================
 
     let mut mesh_analysis = MeshAnalysis::new(&network);
-    let solution_mesh = mesh_analysis.solve(resistances, currents, voltages, None, None, None, &config).expect("can be solved");
+     let solution_mesh = mesh_analysis
+         .solve(resistances, currents, voltages, &config)
+         .expect("can be solved");
 
     // How many iterations were needed?
     assert_eq!(solution_mesh.iter_count(), 7);
 
     let mut nodal_analysis = NodalAnalysis::new(&network);
-    let solution_nodal = nodal_analysis.solve(resistances, currents, voltages, None, None, None, &config).expect("can be solved");
+     let solution_nodal = nodal_analysis
+         .solve(resistances, currents, voltages, &config)
+         .expect("can be solved");
 
     // How many iterations were needed?
     assert_eq!(solution_nodal.iter_count(), 7);
@@ -573,6 +601,77 @@ pub trait NetworkAnalysis: Sized {
         resistances: Resistances,
         current_src: CurrentSources,
         voltage_src: VoltageSources,
+        config: &SolverConfig,
+    ) -> Result<Solution<'a>, SolveError> {
+        self.solve_with_inits_and_jac(
+            resistances,
+            current_src,
+            voltage_src,
+            None,
+            None,
+            None,
+            config,
+        )
+    }
+
+    /**
+    Starts a solve configured with initial edge values.
+
+    Returns a [`SolveBuilder`] that also accepts a custom Jacobian before
+    [`solve`](SolveBuilder::solve) is called. Both slices must contain one value
+    per edge; see [`NetworkAnalysis::solve`] for their interpretation and the
+    defaults used when they are omitted.
+     */
+    fn with_initial_values<'a>(
+        &'a mut self,
+        initial_edge_resistances: &'a [f64],
+        initial_edge_currents: &'a [f64],
+    ) -> SolveBuilder<'a, Self> {
+        SolveBuilder {
+            analysis: self,
+            initial_edge_resistances: Some(initial_edge_resistances),
+            initial_edge_currents: Some(initial_edge_currents),
+            jacobian: None,
+        }
+    }
+
+    /**
+    Starts a solve configured with a custom Jacobian.
+
+    Returns a [`SolveBuilder`] that also accepts initial edge values before
+    [`solve`](SolveBuilder::solve) is called. See [`State`] for the callback
+    contract and [`NetworkAnalysis::solve`] for the remaining inputs.
+     */
+    fn with_custom_jacobian<'a>(
+        &'a mut self,
+        jacobian: &'a mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a),
+    ) -> SolveBuilder<'a, Self> {
+        SolveBuilder {
+            analysis: self,
+            initial_edge_resistances: None,
+            initial_edge_currents: None,
+            jacobian: Some(jacobian),
+        }
+    }
+
+    /**
+    Implementation detail used by [`NetworkAnalysis::solve`] and
+    [`SolveBuilder`].
+
+    This method bypasses the builder and passes the optional initial values and
+    the Jacobian callback directly. It is not intended to be called manually;
+    prefer [`NetworkAnalysis::solve`] or the builder entry points
+    [`NetworkAnalysis::with_initial_values`] and
+    [`NetworkAnalysis::with_custom_jacobian`].
+     */
+    #[doc(hidden)]
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::type_complexity)]
+    fn solve_with_inits_and_jac<'a>(
+        &'a mut self,
+        resistances: Resistances,
+        current_src: CurrentSources,
+        voltage_src: VoltageSources,
         initial_edge_resistances: Option<&[f64]>,
         initial_edge_currents: Option<&[f64]>,
         jacobian: Option<&mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a)>,
@@ -583,6 +682,146 @@ pub trait NetworkAnalysis: Sized {
     Returns the edge types.
      */
     fn edge_types(&self) -> &[Type];
+}
+
+/**
+Builder for optional inputs to a network solve.
+
+A `SolveBuilder` is created by [`NetworkAnalysis::with_initial_values`] or
+[`NetworkAnalysis::with_custom_jacobian`]. It borrows the analysis and the
+configured inputs until [`solve`](SolveBuilder::solve) consumes it. Both
+optional inputs can be configured independently, which keeps the common call to
+[`NetworkAnalysis::solve`] free of positional `None` arguments. The builder
+introduces neither allocation nor persistent solver state.
+
+# Example
+
+```
+# use network_analysis::*;
+# fn example<'a>(
+#     analysis: &'a mut MeshAnalysis,
+#     initial_resistances: &'a [f64],
+#     initial_currents: &'a [f64],
+#     resistances: Resistances<'_>,
+#     currents: CurrentSources<'_>,
+#     voltages: VoltageSources<'_>,
+#     config: &SolverConfig,
+# ) -> Result<(), SolveError> {
+let solution = analysis
+    .with_initial_values(initial_resistances, initial_currents)
+    .solve(resistances, currents, voltages, config)?;
+# let _ = solution;
+# Ok(())
+# }
+```
+
+See [`NetworkAnalysis::solve`] for the meaning of the mandatory inputs and the
+defaults used when optional inputs are omitted.
+ */
+pub struct SolveBuilder<'a, N: NetworkAnalysis> {
+    analysis: &'a mut N,
+    initial_edge_resistances: Option<&'a [f64]>,
+    initial_edge_currents: Option<&'a [f64]>,
+    #[allow(clippy::type_complexity)]
+    jacobian: Option<&'a mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a)>,
+}
+
+impl<'a, N: NetworkAnalysis> SolveBuilder<'a, N> {
+    /**
+    Configures the initial values for the Newton-Raphson iteration.
+
+    `initial_edge_resistances` and `initial_edge_currents` must each contain one
+    value per edge. See [`NetworkAnalysis::solve`] for how the values are used
+    and which defaults apply when they are not configured.
+
+    # Example
+
+    ```
+    # use network_analysis::*;
+    # fn example<'a>(
+    #     analysis: &'a mut NodalAnalysis,
+    #     initial_resistances: &'a [f64],
+    #     initial_currents: &'a [f64],
+    #     resistances: Resistances<'_>,
+    #     currents: CurrentSources<'_>,
+    #     voltages: VoltageSources<'_>,
+    #     config: &SolverConfig,
+    # ) -> Result<(), SolveError> {
+    analysis
+        .with_initial_values(initial_resistances, initial_currents)
+        .solve(resistances, currents, voltages, config)?;
+    # Ok(())
+    # }
+    ```
+     */
+    pub fn with_initial_values(
+        mut self,
+        initial_edge_resistances: &'a [f64],
+        initial_edge_currents: &'a [f64],
+    ) -> Self {
+        self.initial_edge_resistances = Some(initial_edge_resistances);
+        self.initial_edge_currents = Some(initial_edge_currents);
+        self
+    }
+
+    /**
+    Configures a custom Jacobian callback.
+
+    The callback receives a mutable view of the Jacobian matrix and an immutable
+    [`State`]. It must overwrite every entry it relies on; see [`State`] for the
+    output-buffer contract and an example callback.
+
+    # Example
+
+    ```ignore
+    analysis
+        .with_custom_jacobian(&mut jacobian)
+        .solve(resistances, currents, voltages, &config)?;
+    ```
+
+    See [`NetworkAnalysis::solve`] for the remaining solve inputs.
+     */
+    pub fn with_custom_jacobian(
+        mut self,
+        jacobian: &'a mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a),
+    ) -> Self {
+        self.jacobian = Some(jacobian);
+        self
+    }
+
+    /**
+    Solves the network with the optional inputs collected by this builder.
+
+    This is the terminal builder method. It forwards to
+    [`NetworkAnalysis::solve`], so the mandatory arguments keep the same meaning
+    there.
+
+    # Example
+
+    ```ignore
+    let solution = analysis
+        .with_initial_values(&initial_resistances, &initial_currents)
+        .with_custom_jacobian(&mut jacobian)
+        .solve(resistances, currents, voltages, &config)?;
+    ```
+     */
+    pub fn solve(
+        self,
+        resistances: Resistances,
+        current_src: CurrentSources,
+        voltage_src: VoltageSources,
+        config: &SolverConfig,
+    ) -> Result<Solution<'a>, SolveError> {
+        self.analysis.solve_with_inits_and_jac(
+            resistances,
+            current_src,
+            voltage_src,
+            self.initial_edge_resistances,
+            self.initial_edge_currents,
+            self.jacobian,
+            config,
+        )
+    }
 }
 
 /**
@@ -601,20 +840,22 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
     /**
     Provides access to internals of the [`MeshAnalysis`] and [`NodalAnalysis`].
      */
-    fn split_mut<'a>(
-        &'a mut self,
+    fn split_mut(
+        &mut self,
     ) -> (
-        &'a mut NetworkExcitation,
-        &'a mut CoefficientMatrix,
-        &'a Matrix<f64>,
-        &'a Matrix<f64>,
-        &'a ResistanceCoupling,
-        &'a [Type],
-        &'a mut Buffer,
+        &mut NetworkExcitation,
+        &mut CoefficientMatrix,
+        &Matrix<f64>,
+        &Matrix<f64>,
+        &ResistanceCoupling,
+        &[Type],
+        &mut Buffer,
     );
 
     fn prepare_coefficient_values(edge_types: &[Type], resistances: &[f64], output: &mut [f64]);
 
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::type_complexity)]
     fn solve<'a>(
         &'a mut self,
         resistances: Resistances,
@@ -806,7 +1047,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                     .iter_mut()
                     .zip(network_excitation.network().iter())
                     .for_each(|(f_x, b)| {
-                        *f_x = *f_x - *b;
+                        *f_x -= *b;
                     });
 
                 // Check the maximum change of resistances, elementwise. If all changes
@@ -919,7 +1160,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                     .iter_mut()
                     .zip(buf.f_x.iter())
                     .for_each(|(x, f_x)| {
-                        *x = *x - *f_x;
+                        *x -= *f_x;
                     });
 
                 // Store the resistance / current / voltage values of the previous iteration
@@ -928,7 +1169,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
         }
 
         let (_, _, _, _, _, edge_types, buf) = self.split_mut();
-        return Ok(Solution::new(buf, edge_types, iter_count));
+        Ok(Solution::new(buf, edge_types, iter_count))
     }
 }
 
@@ -977,7 +1218,7 @@ pub struct SolverConfig {
     the square root of the machine precision (`std::f64::EPSILON.sqrt()`).
 
     1) Pauletti, Ruy & Almeida Neto, Edgard: A finite-difference approximation
-    to Newton´s Method Jacobian Matrices. IABSE-IASS Symposium London 2011).
+       to Newton´s Method Jacobian Matrices. IABSE-IASS Symposium London 2011).
      */
     pub finite_difference_stepwidth: f64,
     /**
@@ -986,8 +1227,8 @@ pub struct SolverConfig {
     (no dampening).
 
     2) Okawa, Hirotada et al.: The W4 method: A new multi-dimensional
-    root-finding scheme for nonlinear systems of equations. Applied Numerical
-    Mathematics 183 (2023) 157-172.
+       root-finding scheme for nonlinear systems of equations. Applied Numerical
+       Mathematics 183 (2023) 157-172.
      */
     pub dampening: f64,
     /// Work thresholds controlling when solver-owned operations use parallelism.
@@ -1055,14 +1296,14 @@ impl SolverConfig {
     */
     #[inline]
     pub(crate) fn is_root(&self, x: &[f64]) -> bool {
-        return x.iter().all(|x| {
+        x.iter().all(|x| {
             ulps_eq!(
                 x.abs(),
                 0.0,
                 epsilon = self.epsilon,
                 max_ulps = self.max_ulps
             )
-        });
+        })
     }
 }
 
@@ -1074,10 +1315,10 @@ impl Default for SolverConfig {
     fn default() -> Self {
         Self {
             prev_value_variation: 0.9,
-            epsilon: std::f64::EPSILON.sqrt(),
+            epsilon: f64::EPSILON.sqrt(),
             max_ulps: 4,
             maxiter: 200,
-            finite_difference_stepwidth: std::f64::EPSILON.sqrt(),
+            finite_difference_stepwidth: f64::EPSILON.sqrt(),
             dampening: 1.0,
             parallelism: ParallelismThresholds::default(),
         }
@@ -1122,19 +1363,19 @@ pub trait DeriveEdgeType: Clone + Copy {
 
 impl DeriveEdgeType for Resistance {
     fn as_type() -> Type {
-        return Type::Resistance;
+        Type::Resistance
     }
 }
 
 impl DeriveEdgeType for CurrentSource {
     fn as_type() -> Type {
-        return Type::Current;
+        Type::Current
     }
 }
 
 impl DeriveEdgeType for VoltageSource {
     fn as_type() -> Type {
-        return Type::Voltage;
+        Type::Voltage
     }
 }
 
@@ -1228,7 +1469,7 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
     providing `PhantomData` as input.
      */
     pub fn none() -> Self {
-        return Self::None(PhantomData);
+        Self::None(PhantomData)
     }
 
     /**
@@ -1254,10 +1495,8 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
                     .enumerate()
                 {
                     if edge_type == type_of_self {
-                        if type_of_self == Type::Resistance {
-                            if val <= 0.0 {
-                                return Err(SolveError::NonPositiveResistance { val, idx });
-                            }
+                        if type_of_self == Type::Resistance && val <= 0.0 {
+                            return Err(SolveError::NonPositiveResistance { val, idx });
                         }
                     } else {
                         if val != 0.0 && edge_type != type_of_self {
@@ -1298,7 +1537,7 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
             }
             _ => (),
         }
-        return Ok(());
+        Ok(())
     }
 
     /**
@@ -1392,10 +1631,7 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
     ```
      */
     pub fn is_const(&self) -> bool {
-        match self {
-            EdgeValueInputs::Function(_) => false,
-            _ => true,
-        }
+        !matches!(self, EdgeValueInputs::Function(_))
     }
 }
 
@@ -1511,13 +1747,19 @@ fn calc_jacobian(mut jacobian: MatrixViewMut<'_>, state: State<'_>) {
     }
 }
 
-// Solving without finite difference approximation
-let sol = mesh_analysis.solve(resistances, EdgeValueInputs::None(PhantomData), voltages, None, None, None, &config).expect("can be solved");
+// Solving with a numerically approximated Jacobian
+let sol = mesh_analysis
+    .solve(resistances, EdgeValueInputs::None(PhantomData), voltages, &config)
+    .expect("can be solved");
 let edge_currents_fd = sol.currents().to_vec();
 assert_eq!(sol.iter_count(), 119);
 
 // Solving with analytical Jacobian
-let sol = mesh_analysis.solve(resistances, EdgeValueInputs::None(PhantomData), voltages, None, None, Some(&mut calc_jacobian), &config).expect("can be solved");
+let mut jacobian = calc_jacobian;
+let sol = mesh_analysis
+    .with_custom_jacobian(&mut jacobian)
+    .solve(resistances, EdgeValueInputs::None(PhantomData), voltages, &config)
+    .expect("can be solved");
 let edge_currents_an = sol.currents().to_vec();
 assert_eq!(sol.iter_count(), 34);
 
@@ -1755,10 +1997,10 @@ impl CoefficientMatrix {
         let edge_to_network_resistance = Arc::new(edge_to_network_resistance);
         assert!(coefficient_matrix.ncols() >= edge_to_network_resistance.ncols());
         assert!(coefficient_matrix.nrows() >= edge_to_network_resistance.nrows());
-        return Self {
+        Self {
             coefficient_matrix,
             edge_to_network_resistance,
-        };
+        }
     }
 
     /**
@@ -1808,7 +2050,7 @@ impl CoefficientMatrix {
                 calculate_column(col, column);
             }
         }
-        return &self.coefficient_matrix;
+        &self.coefficient_matrix
     }
 
     pub(crate) fn edge_to_network_resistance_arc(&self) -> &Arc<ResistanceCoupling> {
@@ -1816,7 +2058,7 @@ impl CoefficientMatrix {
     }
 
     pub(crate) fn coefficient_matrix(&self) -> &Matrix<f64> {
-        return &self.coefficient_matrix;
+        &self.coefficient_matrix
     }
 }
 
@@ -1836,12 +2078,12 @@ impl NetworkExcitation {
     pub(crate) fn new(conversion: Matrix<f64>) -> Self {
         let edges = vec![0.0; conversion.ncols()];
         let network = vec![0.0; conversion.nrows()];
-        return Self {
+        Self {
             constant: false,
             network,
             edges,
             conversion,
-        };
+        }
     }
 
     /**
@@ -1890,7 +2132,7 @@ impl NetworkExcitation {
         // Transform the edge excitation into the network excitation
         crate::linalg::gemv(&mut self.network, &self.conversion, &self.edges, threshold);
 
-        return &self.network;
+        &self.network
     }
 
     /**
@@ -1945,14 +2187,14 @@ impl NetworkExcitation {
     Returns the cached network excitation vector (the `b` in `A * x = b`).
      */
     pub(crate) fn network(&self) -> &Vec<f64> {
-        return &self.network;
+        &self.network
     }
 
     /**
     Returns the edgewise excitation (both current and voltage excitation).
      */
     pub(crate) fn edges(&self) -> &Vec<f64> {
-        return &self.edges;
+        &self.edges
     }
 }
 
@@ -1986,7 +2228,7 @@ pub(crate) struct Buffer {
 
 impl Buffer {
     pub(crate) fn new(edge_count: usize, network_equations: usize) -> Self {
-        return Self {
+        Self {
             edge_resistances: vec![0.0; edge_count],
             edge_resistances_prev: vec![0.0; edge_count],
             coefficient_values: vec![0.0; edge_count],
@@ -2002,7 +2244,7 @@ impl Buffer {
             lu: crate::linalg::LuWorkspace::new(network_equations),
             jac_x: vec![0.0; network_equations],
             jac_f_x: vec![0.0; network_equations],
-        };
+        }
     }
 
     /**
@@ -2058,16 +2300,10 @@ mod tests {
                     usize::MAX,
                 );
 
-                let edge_exc: Vec<f64> =
-                    exc_calculator.edges().as_slice().iter().cloned().collect();
+                let edge_exc: Vec<f64> = exc_calculator.edges().as_slice().to_vec();
                 assert_eq!(edge_exc, vec![-1.0, 0.0, 0.0, 0.0, 0.0, 5.0, 0.0]);
 
-                let net_exc: Vec<f64> = exc_calculator
-                    .network()
-                    .as_slice()
-                    .iter()
-                    .cloned()
-                    .collect();
+                let net_exc: Vec<f64> = exc_calculator.network().as_slice().to_vec();
                 assert_eq!(net_exc, vec![5.0, -1.0, 0.0]);
             }
 
@@ -2081,16 +2317,10 @@ mod tests {
                     usize::MAX,
                 );
 
-                let edge_exc: Vec<f64> =
-                    exc_calculator.edges().as_slice().iter().cloned().collect();
+                let edge_exc: Vec<f64> = exc_calculator.edges().as_slice().to_vec();
                 assert_eq!(edge_exc, vec![3.0, 0.0, 0.0, 0.0, 0.0, -2.0, 0.0]);
 
-                let net_exc: Vec<f64> = exc_calculator
-                    .network()
-                    .as_slice()
-                    .iter()
-                    .cloned()
-                    .collect();
+                let net_exc: Vec<f64> = exc_calculator.network().as_slice().to_vec();
                 assert_eq!(net_exc, vec![-2.0, 3.0, 0.0]);
             }
         }

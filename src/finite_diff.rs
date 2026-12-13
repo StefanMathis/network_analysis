@@ -18,8 +18,8 @@ This function is based on \[1\].
 # Literature
 
 1) Pauletti, Ruy & Almeida Neto, Edgard. (2018). A finite-difference
-approximation to Newton´s Method Jacobian Matrices. IABSE-IASS Symposium London
-2011
+   approximation to Newton´s Method Jacobian Matrices. IABSE-IASS Symposium
+   London 2011
 ```
 */
 pub(crate) fn central_jacobian(
@@ -73,7 +73,6 @@ pub(crate) fn central_jacobian(
 mod tests {
 
     use super::*;
-    use approx;
 
     #[test]
     fn test_jacobian_with_closure() {
@@ -100,7 +99,7 @@ mod tests {
         central_jacobian(
             jacobian.as_mut_slice(),
             x.as_slice(),
-            std::f64::EPSILON.sqrt(),
+            f64::EPSILON.sqrt(),
             buf_x.as_mut_slice(),
             buf_fx.as_mut_slice(),
             closure,
@@ -138,7 +137,7 @@ mod tests {
         central_jacobian(
             jacobian.as_mut_slice(),
             x.as_slice(),
-            std::f64::EPSILON.sqrt(),
+            f64::EPSILON.sqrt(),
             buf_x.as_mut_slice(),
             buf_fx.as_mut_slice(),
             function,

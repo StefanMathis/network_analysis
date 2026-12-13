@@ -16,9 +16,6 @@ fn test_resistances_single_current_source() {
                 Resistances::Slice(&[0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0]),
                 CurrentSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
                 VoltageSources::None(PhantomData),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -64,9 +61,6 @@ fn test_resistances_multiple_current_sources() {
                 Resistances::Slice(&[0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0]),
                 CurrentSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0]),
                 VoltageSources::None(PhantomData),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -113,9 +107,6 @@ fn test_resistances_single_voltage_source() {
                 Resistances::Slice(&[0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0]),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -162,9 +153,6 @@ fn test_resistances_multiple_voltage_sources() {
                 Resistances::Slice(&[0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0]),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -205,9 +193,6 @@ fn test_resistances_multiple_voltage_sources() {
                 Resistances::Slice(&[0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0]),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -248,9 +233,6 @@ fn test_resistances_multiple_voltage_sources() {
                 Resistances::Slice(&[0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0]),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Slice(&[-2.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -301,9 +283,6 @@ fn test_resistances_current_and_voltage_sources() {
                 Resistances::Slice(&[0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0]),
                 CurrentSources::Slice(&[0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 0.0]),
                 VoltageSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();

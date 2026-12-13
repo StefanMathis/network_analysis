@@ -7,7 +7,7 @@ fn example_network_creation(exc: [Type; 3]) -> Network {
         NodeEdge::new(0, 1, exc[1]),
         NodeEdge::new(0, 1, exc[2]),
     ];
-    return Network::from_node_edges(edges.as_slice()).expect("this is a valid network");
+    Network::from_node_edges(edges.as_slice()).expect("this is a valid network")
 }
 
 fn example_network_sum_check(solution: &Solution<'_>) {
@@ -28,9 +28,6 @@ fn test_constant_resistances_single_constant_voltage_source() {
                 Resistances::Slice(&[0.0, 1.0, 1.0]),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Slice(&[1.0, 0.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -66,9 +63,6 @@ fn test_constant_resistances_single_constant_current_source() {
                 EdgeValueInputs::Slice(&[0.0, 1.0, 1.0]),
                 EdgeValueInputs::Slice(&[1.0, 0.0, 0.0]),
                 EdgeValueInputs::None(PhantomData),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -104,9 +98,6 @@ fn test_constant_resistances_two_constant_current_sources() {
                 EdgeValueInputs::Slice(&[0.0, 1.0, 0.0]),
                 EdgeValueInputs::Slice(&[1.0, 0.0, 1.0]),
                 EdgeValueInputs::None(PhantomData),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();

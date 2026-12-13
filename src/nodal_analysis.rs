@@ -88,8 +88,8 @@ impl NetworkAnalysis for NodalAnalysis {
 
         let coefficient_matrix = CoefficientMatrix::new(coeff_mat, edge_to_node_resistance);
         let resistance_coupling =
-            std::sync::Arc::clone(&coefficient_matrix.edge_to_network_resistance_arc());
-        return NodalAnalysis {
+            std::sync::Arc::clone(coefficient_matrix.edge_to_network_resistance_arc());
+        NodalAnalysis {
             network_excitation: NetworkExcitation::new(edge_to_node_exc),
             coefficient_matrix,
             edge_to_node,
@@ -98,10 +98,10 @@ impl NetworkAnalysis for NodalAnalysis {
             zero_potential_node,
             edge_types,
             buf: Buffer::new(network.graph().edge_count(), number_node_equations),
-        };
+        }
     }
 
-    fn solve<'a>(
+    fn solve_with_inits_and_jac<'a>(
         &'a mut self,
         resistances: Resistances,
         current_exc: CurrentSources,
@@ -111,7 +111,7 @@ impl NetworkAnalysis for NodalAnalysis {
         jacobian: Option<&mut (dyn for<'b> FnMut(crate::MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError> {
-        return NetworkAnalysisPriv::solve(
+        NetworkAnalysisPriv::solve(
             self,
             resistances,
             current_exc,
@@ -120,11 +120,11 @@ impl NetworkAnalysis for NodalAnalysis {
             initial_edge_currents,
             jacobian,
             config,
-        );
+        )
     }
 
     fn edge_types(&self) -> &[Type] {
-        return self.edge_types.as_slice();
+        self.edge_types.as_slice()
     }
 }
 
@@ -173,18 +173,18 @@ impl NetworkAnalysisPriv for NodalAnalysis {
         }
     }
 
-    fn split_mut<'a>(
-        &'a mut self,
+    fn split_mut(
+        &mut self,
     ) -> (
-        &'a mut NetworkExcitation,
-        &'a mut CoefficientMatrix,
-        &'a Matrix<f64>,
-        &'a Matrix<f64>,
-        &'a ResistanceCoupling,
-        &'a [Type],
-        &'a mut Buffer,
+        &mut NetworkExcitation,
+        &mut CoefficientMatrix,
+        &Matrix<f64>,
+        &Matrix<f64>,
+        &ResistanceCoupling,
+        &[Type],
+        &mut Buffer,
     ) {
-        return (
+        (
             &mut self.network_excitation,
             &mut self.coefficient_matrix,
             &self.edge_to_node,
@@ -192,7 +192,7 @@ impl NetworkAnalysisPriv for NodalAnalysis {
             &self.resistance_coupling,
             self.edge_types.as_slice(),
             &mut self.buf,
-        );
+        )
     }
 
     fn prepare_coefficient_values(edge_types: &[Type], resistances: &[f64], output: &mut [f64]) {
@@ -316,7 +316,7 @@ impl NodalAnalysis {
        der Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
      */
     pub fn edge_to_node_resistance(&self) -> &ResistanceCoupling {
-        return &self.resistance_coupling;
+        &self.resistance_coupling
     }
 
     /**
@@ -370,7 +370,7 @@ impl NodalAnalysis {
     ```
      */
     pub fn node_count(&self) -> usize {
-        return self.edge_to_node.nrows() + 1;
+        self.edge_to_node.nrows() + 1
     }
 
     /**
@@ -402,7 +402,7 @@ impl NodalAnalysis {
     ```
      */
     pub fn edge_count(&self) -> usize {
-        return self.edge_types.len();
+        self.edge_types.len()
     }
 
     /**
@@ -412,7 +412,7 @@ impl NodalAnalysis {
     calculation load.
      */
     pub fn zero_potential_node(&self) -> usize {
-        return self.zero_potential_node;
+        self.zero_potential_node
     }
 }
 
@@ -460,7 +460,7 @@ fn coupling_edge_to_node(network: &Network) -> (Matrix<f64>, usize) {
             }
         }
     }
-    return (edge_to_node, zero_potential_node.index());
+    (edge_to_node, zero_potential_node.index())
 }
 
 fn coupling_unknowns_to_edge_voltage(network: &Network, edge_to_node: &Matrix<f64>) -> Matrix<f64> {
@@ -476,7 +476,7 @@ fn coupling_unknowns_to_edge_voltage(network: &Network, edge_to_node: &Matrix<f6
             coupling_matrix[(row, col)] = -edge_to_node[(col, row)];
         }
     }
-    return coupling_matrix;
+    coupling_matrix
 }
 
 /**
@@ -517,7 +517,7 @@ fn coupling_edge_to_node_resistance(
         }
     }
 
-    return edge_to_node_resistance;
+    edge_to_node_resistance
 }
 
 /**
@@ -559,7 +559,7 @@ fn coupling_excitation_edge_to_node(network: &Network, edge_to_node: &Matrix<f64
             if *e.weight() == Type::Voltage {
                 return Some(e.id().index());
             }
-            return None;
+            None
         })
         .enumerate()
     {
@@ -567,7 +567,7 @@ fn coupling_excitation_edge_to_node(network: &Network, edge_to_node: &Matrix<f64
         c[(row_idx, col_idx)] = 1.0;
     }
 
-    return c;
+    c
 }
 
 /**
@@ -606,7 +606,7 @@ fn coupling_voltage_source_to_system(network: &Network, edge_to_node: &Matrix<f6
         }
     }
 
-    return coupling_matrix;
+    coupling_matrix
 }
 
 /**
@@ -645,7 +645,7 @@ fn initialize_system_matrix(network: &Network, edge_to_node: &Matrix<f64>) -> Ma
         }
     }
 
-    return system_matrix;
+    system_matrix
 }
 
 #[cfg(test)]
@@ -676,7 +676,7 @@ mod tests {
             EdgeListEdge::new(vec![1, 2, 4], vec![6], second_edge),
             EdgeListEdge::new(vec![5], vec![3, 4], Type::Resistance),
         ];
-        return Network::from_edge_list_edges(edges.as_slice()).expect("this is a valid network");
+        Network::from_edge_list_edges(edges.as_slice()).expect("this is a valid network")
     }
 
     #[test]
@@ -909,8 +909,8 @@ mod tests {
             }
 
             // All values in the additional column are zero
-            for val in c.column(m.nrows()).iter().cloned() {
-                assert_eq!(val, 0.0);
+            for val in c.column(m.nrows()) {
+                assert_eq!(*val, 0.0);
             }
         }
         {
@@ -945,8 +945,8 @@ mod tests {
             let network = network_creation(false, false);
             let (m, _) = coupling_edge_to_node(&network);
             let sys_mat = initialize_system_matrix(&network, &m);
-            for elem in sys_mat.iter().cloned() {
-                assert_eq!(elem, 0.0);
+            for elem in sys_mat.iter() {
+                assert_eq!(*elem, 0.0);
             }
         }
         {
@@ -975,9 +975,7 @@ mod tests {
             let sys_mat = initialize_system_matrix(&network, &m);
             for row in 0..sys_mat.nrows() {
                 for col in 0..sys_mat.ncols() {
-                    if row == 3 && col == 4 {
-                        assert_eq!(sys_mat[(row, col)], -1.0);
-                    } else if col == 3 && row == 4 {
+                    if (row == 3 && col == 4) || (col == 3 && row == 4) {
                         assert_eq!(sys_mat[(row, col)], -1.0);
                     } else {
                         assert_eq!(sys_mat[(row, col)], 0.0);
@@ -991,17 +989,13 @@ mod tests {
             let sys_mat = initialize_system_matrix(&network, &m);
             for row in 0..sys_mat.nrows() {
                 for col in 0..sys_mat.ncols() {
-                    if row == 0 && col == 4 {
+                    if (row == 0 && col == 4) || (col == 0 && row == 4) {
                         assert_eq!(sys_mat[(row, col)], 1.0);
-                    } else if row == 1 && col == 4 {
-                        assert_eq!(sys_mat[(row, col)], -1.0);
-                    } else if col == 0 && row == 4 {
-                        assert_eq!(sys_mat[(row, col)], 1.0);
-                    } else if col == 1 && row == 4 {
-                        assert_eq!(sys_mat[(row, col)], -1.0);
-                    } else if row == 3 && col == 5 {
-                        assert_eq!(sys_mat[(row, col)], -1.0);
-                    } else if col == 3 && row == 5 {
+                    } else if (row == 1 && col == 4)
+                        || (col == 1 && row == 4)
+                        || (row == 3 && col == 5)
+                        || (col == 3 && row == 5)
+                    {
                         assert_eq!(sys_mat[(row, col)], -1.0);
                     } else {
                         assert_eq!(sys_mat[(row, col)], 0.0);

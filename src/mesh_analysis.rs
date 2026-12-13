@@ -47,7 +47,7 @@ analysis.
 # Literature
 
 1) Schmidt, Lorenz-Peter; Schaller, Gerd; Martius, Siegfried: Grundlagen der
-Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
+   Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
  */
 #[derive(Debug, Clone)]
 pub struct MeshAnalysis {
@@ -68,13 +68,13 @@ impl NetworkAnalysis for MeshAnalysis {
     const METHOD: AnalysisMethod = AnalysisMethod::Mesh;
 
     fn new(network: &Network) -> Self {
-        let (edge_to_mesh, number_current_source_meshes) = coupling_edge_to_mesh(&network);
+        let (edge_to_mesh, number_current_source_meshes) = coupling_edge_to_mesh(network);
 
-        let unknowns_to_edge_currents = coupling_unknowns_to_edge_currents(&network, &edge_to_mesh);
+        let unknowns_to_edge_currents = coupling_unknowns_to_edge_currents(network, &edge_to_mesh);
         let edge_to_mesh_resistance =
             coupling_edge_to_mesh_resistance(network, &edge_to_mesh, number_current_source_meshes);
         let edge_to_mesh_excitation =
-            coupling_excitation_edge_to_mesh(&network, &edge_to_mesh, number_current_source_meshes);
+            coupling_excitation_edge_to_mesh(network, &edge_to_mesh, number_current_source_meshes);
 
         let mesh_count = edge_to_mesh.nrows();
         let edge_count = edge_to_mesh.ncols();
@@ -92,8 +92,8 @@ impl NetworkAnalysis for MeshAnalysis {
 
         let coefficient_matrix = CoefficientMatrix::new(coeff_mat, edge_to_mesh_resistance);
         let resistance_coupling =
-            std::sync::Arc::clone(&coefficient_matrix.edge_to_network_resistance_arc());
-        return MeshAnalysis {
+            std::sync::Arc::clone(coefficient_matrix.edge_to_network_resistance_arc());
+        MeshAnalysis {
             edge_types,
             network_excitation: NetworkExcitation::new(edge_to_mesh_excitation),
             coefficient_matrix,
@@ -101,10 +101,10 @@ impl NetworkAnalysis for MeshAnalysis {
             unknowns_to_edge_currents,
             resistance_coupling,
             buf: Buffer::new(edge_count, mesh_count),
-        };
+        }
     }
 
-    fn solve<'a>(
+    fn solve_with_inits_and_jac<'a>(
         &'a mut self,
         resistances: Resistances,
         current_exc: CurrentSources,
@@ -114,7 +114,7 @@ impl NetworkAnalysis for MeshAnalysis {
         jacobian: Option<&mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError> {
-        return NetworkAnalysisPriv::solve(
+        NetworkAnalysisPriv::solve(
             self,
             resistances,
             current_exc,
@@ -123,11 +123,11 @@ impl NetworkAnalysis for MeshAnalysis {
             initial_edge_currents,
             jacobian,
             config,
-        );
+        )
     }
 
     fn edge_types(&self) -> &[Type] {
-        return self.edge_types.as_slice();
+        self.edge_types.as_slice()
     }
 }
 
@@ -195,18 +195,18 @@ impl NetworkAnalysisPriv for MeshAnalysis {
         }
     }
 
-    fn split_mut<'a>(
-        &'a mut self,
+    fn split_mut(
+        &mut self,
     ) -> (
-        &'a mut NetworkExcitation,
-        &'a mut CoefficientMatrix,
-        &'a Matrix<f64>,
-        &'a Matrix<f64>,
-        &'a ResistanceCoupling,
-        &'a [Type],
-        &'a mut Buffer,
+        &mut NetworkExcitation,
+        &mut CoefficientMatrix,
+        &Matrix<f64>,
+        &Matrix<f64>,
+        &ResistanceCoupling,
+        &[Type],
+        &mut Buffer,
     ) {
-        return (
+        (
             &mut self.network_excitation,
             &mut self.coefficient_matrix,
             &self.edge_to_mesh,
@@ -214,7 +214,7 @@ impl NetworkAnalysisPriv for MeshAnalysis {
             &self.resistance_coupling,
             self.edge_types.as_slice(),
             &mut self.buf,
-        );
+        )
     }
 
     fn prepare_coefficient_values(_edge_types: &[Type], resistances: &[f64], output: &mut [f64]) {
@@ -318,10 +318,10 @@ impl MeshAnalysis {
     # Literature
 
     1) Schmidt, Lorenz-Peter; Schaller, Gerd; Martius, Siegfried: Grundlagen der
-    Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
+       Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
      */
     pub fn edge_to_mesh_resistance(&self) -> &ResistanceCoupling {
-        return &self.resistance_coupling;
+        &self.resistance_coupling
     }
 
     /**
@@ -373,7 +373,7 @@ impl MeshAnalysis {
     ```
      */
     pub fn mesh_count(&self) -> usize {
-        return self.edge_to_mesh.nrows();
+        self.edge_to_mesh.nrows()
     }
 
     /**
@@ -405,7 +405,7 @@ impl MeshAnalysis {
     ```
      */
     pub fn edge_count(&self) -> usize {
-        return self.edge_types.len();
+        self.edge_types.len()
     }
 } // impl
 
@@ -497,11 +497,11 @@ fn coupling_edge_to_mesh(network: &Network) -> (Matrix<f64>, usize) {
         }
     }
 
-    return (edge_to_mesh, spanning_tree.number_current_source_meshes);
+    (edge_to_mesh, spanning_tree.number_current_source_meshes)
 }
 
 fn coupling_unknowns_to_edge_currents(_: &Network, edge_to_mesh: &Matrix<f64>) -> Matrix<f64> {
-    return edge_to_mesh.transpose();
+    edge_to_mesh.transpose()
 }
 
 fn coupling_edge_to_mesh_resistance(
@@ -541,7 +541,7 @@ fn coupling_edge_to_mesh_resistance(
         }
     }
 
-    return edge_to_mesh_resistance;
+    edge_to_mesh_resistance
 }
 
 fn coupling_excitation_edge_to_mesh(
@@ -558,19 +558,19 @@ fn coupling_excitation_edge_to_mesh(
         // The first `number_current_source_meshes` elements of the excitation matrix includes current excitations.
         // However, all current sources which are not on an independent branch are ignored.
         let edge_idx = edge.id().index();
-        if edge.weight() == &Type::Current && edge_is_on_independent_branch(&edge_to_mesh, edge_idx)
+        if edge.weight() == &Type::Current && edge_is_on_independent_branch(edge_to_mesh, edge_idx)
         {
             for mesh in 0..number_current_source_meshes {
-                excitation_edge_to_mesh[(mesh, edge_idx)] = edge_to_mesh[(mesh, edge_idx)] as f64;
+                excitation_edge_to_mesh[(mesh, edge_idx)] = edge_to_mesh[(mesh, edge_idx)];
             }
         // Populate the coupling matrix with the voltage source vector
         } else if edge.weight() == &Type::Voltage {
             for mesh in number_current_source_meshes..mesh_count {
-                excitation_edge_to_mesh[(mesh, edge_idx)] = edge_to_mesh[(mesh, edge_idx)] as f64;
+                excitation_edge_to_mesh[(mesh, edge_idx)] = edge_to_mesh[(mesh, edge_idx)];
             }
         }
     }
-    return excitation_edge_to_mesh;
+    excitation_edge_to_mesh
 }
 
 fn edge_is_on_independent_branch(edge_to_mesh: &Matrix<f64>, edge: usize) -> bool {
@@ -580,7 +580,7 @@ fn edge_is_on_independent_branch(edge_to_mesh: &Matrix<f64>, edge: usize) -> boo
             occurences += 1;
         }
     }
-    return occurences < 2;
+    occurences < 2
 }
 
 #[cfg(test)]
@@ -611,7 +611,7 @@ mod tests {
             EdgeListEdge::new(vec![1, 2, 4], vec![6], second_edge),
             EdgeListEdge::new(vec![5], vec![3, 4], Type::Resistance),
         ];
-        return Network::from_edge_list_edges(edges.as_slice()).expect("this is a valid network");
+        Network::from_edge_list_edges(edges.as_slice()).expect("this is a valid network")
     }
 
     #[test]

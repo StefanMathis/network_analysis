@@ -23,6 +23,7 @@ modify the components. -->
 [example.svg]: https://raw.githubusercontent.com/StefanMathis/network_analysis/refs/heads/main/docs/img/example.svg
 
 [![Documentation](https://docs.rs/network_analysis/badge.svg)](https://docs.rs/network_analysis)
+[![CI](https://github.com/StefanMathis/network_analysis/actions/workflows/ci.yml/badge.svg)](https://github.com/StefanMathis/network_analysis/actions/workflows/ci.yml)
 
 A solver for nonlinear networks based on the mesh and nodal analysis methods.
 

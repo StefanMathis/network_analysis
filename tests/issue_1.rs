@@ -67,14 +67,6 @@ fn analyze<T: NetworkAnalysis>(analyzer: &mut T) -> Solution<'_> {
     let config = SolverConfig::default();
 
     analyzer
-        .solve(
-            resistances,
-            current_exc,
-            voltage_src,
-            None,
-            None,
-            None,
-            &config,
-        )
+        .solve(resistances, current_exc, voltage_src, &config)
         .expect("solvable")
 }

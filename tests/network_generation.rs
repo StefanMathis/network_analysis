@@ -3,7 +3,7 @@ use petgraph::prelude::*;
 
 /// A very simple network which only consists of three parallel resistors
 #[test]
-fn test_three_parallel_resistors() -> () {
+fn test_three_parallel_resistors() {
     // From graph
     let mut graph = UnGraph::<usize, Type>::with_capacity(2, 3);
     graph.add_node(0);
@@ -35,7 +35,7 @@ This network is not solvable except for the trivial case of the voltage sources 
 edge 0 and edge 2 having the same excitation value.
  */
 #[test]
-fn test_two_parallel_voltage_sources() -> () {
+fn test_two_parallel_voltage_sources() {
     // From EdgeListEdge
     let edges = [
         EdgeListEdge::new(vec![1, 2], vec![1, 2], Type::Voltage),
@@ -50,7 +50,7 @@ This network is not solvable except for the trivial case of all three voltage so
 having the same excitation value.
  */
 #[test]
-fn test_three_parallel_voltage_sources() -> () {
+fn test_three_parallel_voltage_sources() {
     // From EdgeListEdge
     let edges = [
         EdgeListEdge::new(vec![1, 2], vec![1, 2], Type::Voltage),
@@ -137,13 +137,13 @@ This network has a dead end:
  */
 #[test]
 fn test_dead_end() {
-    let mut branches: Vec<EdgeListEdge> = Vec::new();
-
     // "Dangling" edge
-    branches.push(EdgeListEdge::new(vec![], vec![1, 2], Type::Resistance));
-    branches.push(EdgeListEdge::new(vec![0, 2], vec![3], Type::Resistance));
-    branches.push(EdgeListEdge::new(vec![0, 1], vec![3], Type::Resistance));
-    branches.push(EdgeListEdge::new(vec![1], vec![2], Type::Resistance));
+    let branches: Vec<EdgeListEdge> = vec![
+        EdgeListEdge::new(vec![], vec![1, 2], Type::Resistance),
+        EdgeListEdge::new(vec![0, 2], vec![3], Type::Resistance),
+        EdgeListEdge::new(vec![0, 1], vec![3], Type::Resistance),
+        EdgeListEdge::new(vec![1], vec![2], Type::Resistance),
+    ];
 
     let err = Network::from_edge_list_edges(&branches).unwrap_err();
     match err {
@@ -155,33 +155,23 @@ fn test_dead_end() {
 #[test]
 fn test_multiple_current_sources_in_path() {
     {
-        let mut branches: Vec<EdgeListEdge> = Vec::new();
-        branches.push(EdgeListEdge::new(vec![2, 4, 5], vec![1], Type::Current));
-        branches.push(EdgeListEdge::new(vec![2, 3], vec![0], Type::Current));
-        branches.push(EdgeListEdge::new(
-            vec![1, 3],
-            vec![0, 4, 5],
-            Type::Resistance,
-        ));
-        branches.push(EdgeListEdge::new(vec![1, 2], vec![4, 5], Type::Resistance));
-        branches.push(EdgeListEdge::new(
-            vec![3, 5],
-            vec![0, 2, 5],
-            Type::Resistance,
-        ));
-        branches.push(EdgeListEdge::new(
-            vec![3, 4],
-            vec![0, 2, 4],
-            Type::Resistance,
-        ));
+        let branches: Vec<EdgeListEdge> = vec![
+            EdgeListEdge::new(vec![2, 4, 5], vec![1], Type::Current),
+            EdgeListEdge::new(vec![2, 3], vec![0], Type::Current),
+            EdgeListEdge::new(vec![1, 3], vec![0, 4, 5], Type::Resistance),
+            EdgeListEdge::new(vec![1, 2], vec![4, 5], Type::Resistance),
+            EdgeListEdge::new(vec![3, 5], vec![0, 2, 5], Type::Resistance),
+            EdgeListEdge::new(vec![3, 4], vec![0, 2, 4], Type::Resistance),
+        ];
         assert!(Network::from_edge_list_edges(&branches).is_err());
     }
     {
         // Single mesh with two current sources
-        let mut branches: Vec<EdgeListEdge> = Vec::new();
-        branches.push(EdgeListEdge::new(vec![2], vec![1], Type::Resistance));
-        branches.push(EdgeListEdge::new(vec![0], vec![2], Type::Current));
-        branches.push(EdgeListEdge::new(vec![1], vec![0], Type::Current));
+        let branches: Vec<EdgeListEdge> = vec![
+            EdgeListEdge::new(vec![2], vec![1], Type::Resistance),
+            EdgeListEdge::new(vec![0], vec![2], Type::Current),
+            EdgeListEdge::new(vec![1], vec![0], Type::Current),
+        ];
         assert!(Network::from_edge_list_edges(&branches).is_err());
     }
 }

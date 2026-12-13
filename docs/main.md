@@ -78,12 +78,14 @@ let config = SolverConfig::default();
 
 // Solve with both mesh and nodal analysis
 let mut mesh_analysis = MeshAnalysis::new(&network);
-let solution_mesh = mesh_analysis.solve(resistances, current_exc, voltage_src,
-                                        None, None, None, &config).expect("solvable");
+let solution_mesh = mesh_analysis
+    .solve(resistances, current_exc, voltage_src, &config)
+    .expect("solvable");
 
 let mut nodal_analysis = NodalAnalysis::new(&network);
-let solution_nodal = nodal_analysis.solve(resistances, current_exc, voltage_src,
-                                          None, None, None, &config).expect("solvable");
+let solution_nodal = nodal_analysis
+    .solve(resistances, current_exc, voltage_src, &config)
+    .expect("solvable");
 
 /*
 Phase 3: Analyze the results
@@ -161,12 +163,14 @@ let config = SolverConfig::default();
 
 // Solve with both mesh and nodal analysis
 let mut mesh_analysis = MeshAnalysis::new(&network);
-let solution_mesh = mesh_analysis.solve(resistances, current_exc, voltage_src,
-                                        None, None, None, &config).expect("solvable");
+let solution_mesh = mesh_analysis
+    .solve(resistances, current_exc, voltage_src, &config)
+    .expect("solvable");
 
 let mut nodal_analysis = NodalAnalysis::new(&network);
-let solution_nodal = nodal_analysis.solve(resistances, current_exc, voltage_src,
-                                          None, None, None, &config).expect("solvable");
+let solution_nodal = nodal_analysis
+    .solve(resistances, current_exc, voltage_src, &config)
+    .expect("solvable");
 
 // How many iterations were needed with the mesh analysis method?
 assert_eq!(solution_mesh.iter_count(), 24);

@@ -5,7 +5,7 @@ use network_analysis::*;
 
 use rayon::prelude::*;
 
-fn calc_resistances<'a>(mut input: FunctionArgs<'_>) {
+fn calc_resistances(mut input: FunctionArgs<'_>) {
     input
         .edge_value_and_type
         .par_iter_mut()
@@ -27,9 +27,6 @@ fn test_resistances_single_current_source() {
                 Resistances::Function(&calc_resistances),
                 CurrentSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
                 VoltageSources::None(PhantomData),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -95,9 +92,6 @@ fn test_resistances_multiple_current_sources() {
                 Resistances::Function(&calc_resistances),
                 CurrentSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0]),
                 VoltageSources::None(PhantomData),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -135,9 +129,6 @@ fn test_resistances_single_voltage_source() {
                 Resistances::Function(&calc_resistances),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -175,9 +166,6 @@ fn test_resistances_multiple_voltage_sources() {
                 Resistances::Function(&calc_resistances),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -208,9 +196,6 @@ fn test_resistances_multiple_voltage_sources() {
                 Resistances::Function(&calc_resistances),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -241,9 +226,6 @@ fn test_resistances_multiple_voltage_sources() {
                 Resistances::Function(&calc_resistances),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Slice(&[-2.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -285,9 +267,6 @@ fn test_resistances_current_and_voltage_sources() {
                 Resistances::Function(&calc_resistances),
                 CurrentSources::Slice(&[0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 0.0]),
                 VoltageSources::Slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();
@@ -313,7 +292,7 @@ fn test_resistances_current_and_voltage_sources() {
 
 #[test]
 fn test_pow2() {
-    fn calc_resistances_pow2<'a>(mut input: FunctionArgs<'_>) {
+    fn calc_resistances_pow2(mut input: FunctionArgs<'_>) {
         input
             .edge_value_and_type
             .par_iter_mut()
@@ -328,26 +307,24 @@ fn test_pow2() {
     [0]   [6]   [3]
      └─[5]─┴─[4]─┘
     */
-    let mut edges: Vec<EdgeListEdge> = Vec::new();
-    edges.push(EdgeListEdge::new(vec![5], vec![1], Type::Voltage));
-    edges.push(EdgeListEdge::new(vec![0], vec![2, 6], Type::Resistance));
-    edges.push(EdgeListEdge::new(vec![1, 6], vec![3], Type::Resistance));
-    edges.push(EdgeListEdge::new(vec![2], vec![4], Type::Resistance));
-    edges.push(EdgeListEdge::new(vec![3], vec![5, 6], Type::Resistance));
-    edges.push(EdgeListEdge::new(vec![4, 6], vec![0], Type::Resistance));
-    edges.push(EdgeListEdge::new(vec![1, 2], vec![4, 5], Type::Voltage));
+    let edges: Vec<EdgeListEdge> = vec![
+        EdgeListEdge::new(vec![5], vec![1], Type::Voltage),
+        EdgeListEdge::new(vec![0], vec![2, 6], Type::Resistance),
+        EdgeListEdge::new(vec![1, 6], vec![3], Type::Resistance),
+        EdgeListEdge::new(vec![2], vec![4], Type::Resistance),
+        EdgeListEdge::new(vec![3], vec![5, 6], Type::Resistance),
+        EdgeListEdge::new(vec![4, 6], vec![0], Type::Resistance),
+        EdgeListEdge::new(vec![1, 2], vec![4, 5], Type::Voltage),
+    ];
     let network = Network::from_edge_list_edges(&edges).expect("valid network");
 
     let mut mesh_analysis = MeshAnalysis::new(&network);
 
     let sol = mesh_analysis
         .solve(
-            Resistances::Function(&mut calc_resistances_pow2),
+            Resistances::Function(&calc_resistances_pow2),
             CurrentSources::None(PhantomData),
             VoltageSources::Slice(&[2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
-            None,
-            None,
-            None,
             &Default::default(),
         )
         .expect("can be solved");

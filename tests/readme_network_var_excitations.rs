@@ -3,7 +3,7 @@ use readme_network::*;
 
 use network_analysis::*;
 
-fn calc_voltage_exc<'a>(mut args: FunctionArgs) {
+fn calc_voltage_exc(mut args: FunctionArgs) {
     // Voltage inverse proportional to square root of absolute current, limited to 10 V max
     for (source, (idx, exc)) in args.edge_value_and_type.iter_mut().enumerate() {
         let curr = args.edge_currents[idx].abs();
@@ -28,9 +28,6 @@ fn test_two_voltage_sources() {
                 Resistances::Slice(&[0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0]),
                 CurrentSources::None(PhantomData),
                 VoltageSources::Function(&calc_voltage_exc),
-                None,
-                None,
-                None,
                 &config,
             )
             .unwrap();

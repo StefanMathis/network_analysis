@@ -6,10 +6,11 @@ use std::ops::{Index, IndexMut};
 /**
 An immutable view of a column-major matrix.
 
-Rows and columns are indexed from zero using `(row, column)`. [`MatrixView::columns`]
-iterates columns in ascending order, with rows in ascending order within each column.
-[`MatrixView::iter`] follows the same column-major order. Each column is contiguous,
-but no guarantee is made that adjacent columns are contiguous in memory.
+Rows and columns are indexed from zero using `(row, column)`.
+[`MatrixView::columns`] iterates columns in ascending order, with rows in
+ascending order within each column. [`MatrixView::iter`] follows the same
+column-major order. Each column is contiguous, but no guarantee is made that
+adjacent columns are contiguous in memory.
 
 # Example
 
@@ -58,7 +59,8 @@ impl<'a> MatrixView<'a> {
     use network_analysis::MatrixView;
 
     let values = [1.0, 2.0, 3.0, 4.0];
-    let matrix = MatrixView::from_column_slice(&values, 2, 2).expect("valid shape");
+    let matrix =
+        MatrixView::from_column_slice(&values, 2, 2).expect("valid shape");
     assert_eq!(matrix.shape(), (2, 2));
 
     assert!(MatrixView::from_column_slice(&values, 3, 2).is_none());
@@ -80,10 +82,10 @@ impl<'a> MatrixView<'a> {
     /**
     Creates a view over a column-major buffer whose columns may contain padding.
 
-    `column_stride` is the distance in elements between the starts of consecutive
-    columns and must be at least `nrows`. The slice must cover the last element of
-    the last column; trailing elements beyond that are ignored. Padding elements
-    between columns are skipped by all accessors and iterators.
+    `column_stride` is the distance in elements between the starts of
+    consecutive columns and must be at least `nrows`. The slice must cover the
+    last element of the last column; trailing elements beyond that are ignored.
+    Padding elements between columns are skipped by all accessors and iterators.
 
     Returns `None` if `column_stride < nrows` or the slice is too short.
 
@@ -94,8 +96,8 @@ impl<'a> MatrixView<'a> {
 
     // The value 99 is padding and is not part of the matrix.
     let values = [1.0, 2.0, 99.0, 3.0, 4.0, 99.0];
-    let matrix =
-        MatrixView::from_column_slice_with_stride(&values, 2, 2, 3).expect("valid shape");
+    let matrix = MatrixView::from_column_slice_with_stride(&values, 2, 2, 3)
+        .expect("valid shape");
 
     assert_eq!(matrix[(0, 0)], 1.0);
     assert_eq!(matrix[(1, 0)], 2.0);
@@ -108,7 +110,9 @@ impl<'a> MatrixView<'a> {
     );
 
     // A stride smaller than the row count cannot describe distinct columns.
-    assert!(MatrixView::from_column_slice_with_stride(&values, 2, 2, 1).is_none());
+    assert!(
+        MatrixView::from_column_slice_with_stride(&values, 2, 2, 1).is_none()
+    );
     ```
     */
     pub fn from_column_slice_with_stride(
@@ -146,7 +150,8 @@ impl<'a> MatrixView<'a> {
     use network_analysis::MatrixView;
 
     let values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    let matrix = MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
     assert_eq!(matrix.nrows(), 2);
     ```
     */
@@ -163,7 +168,8 @@ impl<'a> MatrixView<'a> {
     use network_analysis::MatrixView;
 
     let values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    let matrix = MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
     assert_eq!(matrix.ncols(), 3);
     ```
     */
@@ -180,7 +186,8 @@ impl<'a> MatrixView<'a> {
     use network_analysis::MatrixView;
 
     let values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    let matrix = MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
     assert_eq!(matrix.shape(), (2, 3));
     ```
     */
@@ -189,8 +196,8 @@ impl<'a> MatrixView<'a> {
     }
 
     /**
-    Returns a reference to the element at `(row, column)`, or `None` if the index
-    is out of bounds.
+    Returns a reference to the element at `(row, column)`, or `None` if the
+    index is out of bounds.
 
     # Example
 
@@ -198,7 +205,8 @@ impl<'a> MatrixView<'a> {
     use network_analysis::MatrixView;
 
     let values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    let matrix = MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
 
     assert_eq!(matrix.get(1, 2), Some(&6.0));
     assert_eq!(matrix.get(2, 0), None);
@@ -228,7 +236,8 @@ impl<'a> MatrixView<'a> {
     // [1 2 3]
     // [4 5 6]
     let values = [1.0, 4.0, 2.0, 5.0, 3.0, 6.0];
-    let matrix = MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
 
     assert_eq!(matrix.column(0), &[1.0, 4.0]);
     assert_eq!(matrix.column(2), &[3.0, 6.0]);
@@ -251,7 +260,8 @@ impl<'a> MatrixView<'a> {
     use network_analysis::MatrixView;
 
     let values = [1.0, 4.0, 2.0, 5.0, 3.0, 6.0];
-    let matrix = MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
 
     let columns: Vec<&[f64]> = matrix.columns().collect();
     assert_eq!(columns, vec![&[1.0, 4.0][..], &[2.0, 5.0], &[3.0, 6.0]]);
@@ -270,7 +280,8 @@ impl<'a> MatrixView<'a> {
     use network_analysis::MatrixView;
 
     let values = [1.0, 4.0, 2.0, 5.0, 3.0, 6.0];
-    let matrix = MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
 
     let elements: Vec<f64> = matrix.iter().copied().collect();
     assert_eq!(elements, [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
@@ -284,8 +295,8 @@ impl<'a> MatrixView<'a> {
     Iterates over columns in ascending order in parallel.
 
     The iterator is indexed and yields columns in the same order as
-    [`MatrixView::columns`]. Parallel collection therefore preserves the
-    column order.
+    [`MatrixView::columns`]. Parallel collection therefore preserves the column
+    order.
 
     # Example
 
@@ -294,9 +305,13 @@ impl<'a> MatrixView<'a> {
     use rayon::prelude::*;
 
     let values = [1.0, 4.0, 2.0, 5.0, 3.0, 6.0];
-    let matrix = MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixView::from_column_slice(&values, 2, 3).expect("valid shape");
 
-    let column_sums: Vec<f64> = matrix.par_columns().map(|column| column.iter().sum()).collect();
+    let column_sums: Vec<f64> = matrix
+        .par_columns()
+        .map(|column| column.iter().sum())
+        .collect();
     assert_eq!(column_sums, [5.0, 7.0, 9.0]);
     ```
     */
@@ -319,10 +334,11 @@ impl Index<(usize, usize)> for MatrixView<'_> {
 /**
 A mutable view of a column-major matrix.
 
-Rows and columns are indexed from zero using `(row, column)`. [`MatrixViewMut::columns_mut`]
-iterates columns in ascending order, with rows in ascending order within each column.
-[`MatrixViewMut::iter_mut`] follows the same column-major order. Each column is contiguous,
-but no guarantee is made that adjacent columns are contiguous in memory.
+Rows and columns are indexed from zero using `(row, column)`.
+[`MatrixViewMut::columns_mut`] iterates columns in ascending order, with rows in
+ascending order within each column. [`MatrixViewMut::iter_mut`] follows the same
+column-major order. Each column is contiguous, but no guarantee is made that
+adjacent columns are contiguous in memory.
 
 # Example
 
@@ -333,7 +349,8 @@ use network_analysis::MatrixViewMut;
 // [1 2]
 // [3 4]
 let mut values = [1.0, 3.0, 2.0, 4.0];
-let mut matrix = MatrixViewMut::from_column_slice(&mut values, 2, 2).expect("valid shape");
+let mut matrix =
+    MatrixViewMut::from_column_slice(&mut values, 2, 2).expect("valid shape");
 
 assert_eq!(matrix[(0, 0)], 1.0);
 matrix[(1, 1)] = 10.0;
@@ -361,7 +378,8 @@ impl<'a> MatrixViewMut<'a> {
     use network_analysis::MatrixViewMut;
 
     let mut values = [1.0, 2.0, 3.0, 4.0];
-    let mut matrix = MatrixViewMut::from_column_slice(&mut values, 2, 2).expect("valid shape");
+    let mut matrix =
+    MatrixViewMut::from_column_slice(&mut values, 2, 2).expect("valid shape");
     matrix[(0, 1)] = 5.0;
 
     assert_eq!(values, [1.0, 2.0, 5.0, 4.0]);
@@ -385,10 +403,10 @@ impl<'a> MatrixViewMut<'a> {
     Creates a mutable view over a column-major buffer whose columns may contain
     padding.
 
-    `column_stride` is the distance in elements between the starts of consecutive
-    columns and must be at least `nrows`. The slice must cover the last element of
-    the last column; trailing elements beyond that are ignored. Padding elements
-    between columns are skipped by all accessors and iterators.
+    `column_stride` is the distance in elements between the starts of
+    consecutive columns and must be at least `nrows`. The slice must cover the
+    last element of the last column; trailing elements beyond that are ignored.
+    Padding elements between columns are skipped by all accessors and iterators.
 
     Returns `None` if `column_stride < nrows` or the slice is too short.
 
@@ -399,14 +417,18 @@ impl<'a> MatrixViewMut<'a> {
 
     let mut values = [1.0, 2.0, 99.0, 3.0, 4.0, 99.0];
     let mut matrix =
-        MatrixViewMut::from_column_slice_with_stride(&mut values, 2, 2, 3).expect("valid shape");
+        MatrixViewMut::from_column_slice_with_stride(&mut values, 2, 2, 3)
+            .expect("valid shape");
 
     matrix[(0, 1)] = 30.0;
     matrix.fill(0.0);
 
     // The padding values are left untouched.
     assert_eq!(values, [0.0, 0.0, 99.0, 0.0, 0.0, 99.0]);
-    assert!(MatrixViewMut::from_column_slice_with_stride(&mut values, 2, 2, 1).is_none());
+    assert!(
+        MatrixViewMut::from_column_slice_with_stride(&mut values, 2, 2, 1)
+            .is_none()
+    );
     ```
     */
     pub fn from_column_slice_with_stride(
@@ -444,7 +466,9 @@ impl<'a> MatrixViewMut<'a> {
     use network_analysis::MatrixViewMut;
 
     let mut values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    let matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixViewMut::from_column_slice(&mut values, 2, 3)
+            .expect("valid shape");
     assert_eq!(matrix.nrows(), 2);
     ```
     */
@@ -461,7 +485,9 @@ impl<'a> MatrixViewMut<'a> {
     use network_analysis::MatrixViewMut;
 
     let mut values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    let matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixViewMut::from_column_slice(&mut values, 2, 3)
+            .expect("valid shape");
     assert_eq!(matrix.ncols(), 3);
     ```
     */
@@ -478,7 +504,9 @@ impl<'a> MatrixViewMut<'a> {
     use network_analysis::MatrixViewMut;
 
     let mut values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    let matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+    let matrix =
+        MatrixViewMut::from_column_slice(&mut values, 2, 3)
+            .expect("valid shape");
     assert_eq!(matrix.shape(), (2, 3));
     ```
     */
@@ -496,7 +524,9 @@ impl<'a> MatrixViewMut<'a> {
     use network_analysis::MatrixViewMut;
 
     let mut values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    let mut matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+    let mut matrix =
+        MatrixViewMut::from_column_slice(&mut values, 2, 3)
+            .expect("valid shape");
 
     *matrix.get_mut(0, 2).expect("in bounds") = 30.0;
     assert_eq!(matrix[(0, 2)], 30.0);
@@ -526,7 +556,9 @@ impl<'a> MatrixViewMut<'a> {
     // [1 2 3]
     // [4 5 6]
     let mut values = [1.0, 4.0, 2.0, 5.0, 3.0, 6.0];
-    let mut matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+    let mut matrix =
+        MatrixViewMut::from_column_slice(&mut values, 2, 3)
+            .expect("valid shape");
 
     matrix.column_mut(0).fill(0.0);
     assert_eq!(values, [0.0, 0.0, 2.0, 5.0, 3.0, 6.0]);
@@ -549,7 +581,9 @@ impl<'a> MatrixViewMut<'a> {
     use network_analysis::MatrixViewMut;
 
     let mut values = [0.0; 6];
-    let mut matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+    let mut matrix =
+        MatrixViewMut::from_column_slice(&mut values, 2, 3)
+            .expect("valid shape");
 
     for (col, column) in matrix.columns_mut().enumerate() {
         column.fill((col + 1) as f64);
@@ -574,7 +608,9 @@ impl<'a> MatrixViewMut<'a> {
     use network_analysis::MatrixViewMut;
 
     let mut values = [0.0; 6];
-    let mut matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+    let mut matrix =
+        MatrixViewMut::from_column_slice(&mut values, 2, 3)
+            .expect("valid shape");
 
     for (idx, value) in matrix.iter_mut().enumerate() {
         *value = idx as f64;
@@ -598,7 +634,9 @@ impl<'a> MatrixViewMut<'a> {
     use network_analysis::MatrixViewMut;
 
     let mut values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    let mut matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+    let mut matrix =
+        MatrixViewMut::from_column_slice(&mut values, 2, 3)
+            .expect("valid shape");
 
     matrix.fill(0.5);
     assert_eq!(values, [0.5; 6]);
@@ -623,7 +661,9 @@ impl<'a> MatrixViewMut<'a> {
     use rayon::prelude::*;
 
     let mut values = [0.0; 6];
-    let mut matrix = MatrixViewMut::from_column_slice(&mut values, 2, 3).expect("valid shape");
+    let mut matrix =
+        MatrixViewMut::from_column_slice(&mut values, 2, 3)
+            .expect("valid shape");
 
     matrix
         .par_columns_mut()

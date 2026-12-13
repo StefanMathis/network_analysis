@@ -5,8 +5,8 @@ This module contains a finite-difference approximation of the Jacobian matrix.
 /**
 Returns an in-place approximation of the Jacobian `J = d function(x) / dx`.
 
-The slice `jac` represents a flattened column-major Jacobian matrix.
-For example, the slice [1 2 3 4] of a two-column Jacobian represents the matrix:
+The slice `jac` represents a flattened column-major Jacobian matrix. For
+example, the slice [1 2 3 4] of a two-column Jacobian represents the matrix:
 [1 3]
 [2 4]
 The number of columns and rows are derived from the inputs `jac` and `x`:
@@ -17,8 +17,9 @@ This function is based on \[1\].
 
 # Literature
 
-1) Pauletti, Ruy & Almeida Neto, Edgard. (2018). A finite-difference approximation to Newton´s Method Jacobian Matrices.
-IABSE-IASS Symposium London 2011
+1) Pauletti, Ruy & Almeida Neto, Edgard. (2018). A finite-difference
+approximation to Newton´s Method Jacobian Matrices. IABSE-IASS Symposium London
+2011
 ```
 */
 pub(crate) fn central_jacobian(

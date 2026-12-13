@@ -1,6 +1,7 @@
 > **Feedback welcome!**  
 > Found a bug, missing docs, or have a feature request?  
-> Please open an issue on [GitHub](https://github.com/StefanMathis/network_analysis.git).
+> Please open an issue on
+> [GitHub](https://github.com/StefanMathis/network_analysis.git).
 
 # Introduction
 
@@ -203,14 +204,16 @@ wording in the documentation, the following definitions are used:
 * **Resistance _R_**: Describes the opposition of a network element to the
 current. Examples: Electrical, magnetic, thermal resistance
 * **Current _I_**: Describes the flow of some physical quantity between two
-network nodes. Examples: Electrical current, magnetic flux, energy transfer / power
+  network nodes. Examples: Electrical current, magnetic flux, energy transfer /
+  power
 * **Voltage _U_**: Describes the potential drop over a network element.
 Examples: Electrical and magnetic voltage, temperature drop
 
 These three quantities are related to each other via $R \cdot I = U$. 
 
-This crate uses the [petgraph](<https://docs.rs/petgraph/0.8.3/petgraph/index.html>)
-crate and therefore also its terminology to describe networks:
+This crate uses the
+[petgraph](<https://docs.rs/petgraph/0.8.3/petgraph/index.html>) crate and
+therefore also its terminology to describe networks:
 
 ![Graph terminology][graph_terminology.svg]
 
@@ -281,8 +284,8 @@ the topic, it is recommended to consult specialist literature such as \[1\] to
 use advanced features of this library (e.g. custom Jacobians). Additionally,
 \[2\] has an in-depth walkthrough of how to iteratively solve a nonlinear
 networks using mesh analysis, while
-<https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html> is the base of the
-modified nodal analysis method used in this crate.
+<https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html> is the base of
+the modified nodal analysis method used in this crate.
 
 The principle behind both mesh and nodal analysis is to formulate a matrix
 equation `A * x = b` using Kirchoffs voltage law or current law, where `A` is
@@ -294,8 +297,9 @@ resistances and sources are static), the calculation is finished. Otherwise, the
 calculated edge currents and voltages are used to recalculate the resistances
 and sources. The recalculated values are then used to formulate a new matrix
 equation and so on. Since this procedure is in essence a root finding problem
-(`A * x - b = 0`), the [Newton-Raphson](https://en.wikipedia.org/wiki/Newton%27s_method)
-algorithm is used.
+(`A * x - b = 0`), the
+[Newton-Raphson](https://en.wikipedia.org/wiki/Newton%27s_method) algorithm is
+used.
 
 # Feature flags
 
@@ -303,7 +307,8 @@ All features are disabled by default.
 
 ## Serialization and deserialization
 
-The following structs can be serialized and deserialized using the [serde](https://crates.io/crates/serde) crate:
+The following structs can be serialized and deserialized using the
+[serde](https://crates.io/crates/serde) crate:
 - [`EdgeListEdge`]
 - [`Network`]
 - [`NodeEdge`]

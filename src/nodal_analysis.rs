@@ -24,10 +24,11 @@ network, its excitation and resistances. An in-depth description of the solving
 process is given in the [lib module docstring](`crate`).
 
 To get an general overview over nodal analysis, please have a look at the
-corresponding [Wikipedia entry]((<https://en.wikipedia.org/wiki/Nodal_analysis>).
-Some advanced features such as e.g. voltage sources or using custom Jacobians
-require an in-depth understanding of the method. It is therefore recommended to
-consult specialist literature such as \[1\], \[2\].
+corresponding
+[Wikipedia entry]((<https://en.wikipedia.org/wiki/Nodal_analysis>). Some
+advanced features such as e.g. voltage sources or using custom Jacobians require
+an in-depth understanding of the method. It is therefore recommended to consult
+specialist literature such as \[1\], \[2\].
 
 In comparison to the closely related
 [mesh analysis](https://en.wikipedia.org/wiki/Mesh_analysis) method, which is
@@ -47,8 +48,9 @@ directory of the repository.
 # Literature
 
 1) Schmidt, Lorenz-Peter; Schaller, Gerd; Martius, Siegfried: Grundlagen der
-Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
-2) Modified nodal analysis: <https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html>
+   Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
+2) Modified nodal analysis:
+   <https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html>
  */
 #[derive(Debug, Clone)]
 pub struct NodalAnalysis {
@@ -199,18 +201,22 @@ impl NetworkAnalysisPriv for NodalAnalysis {
 
 impl NodalAnalysis {
     /**
-    Returns a matrix describing the coupling between the edges and the equation system.
+    Returns a matrix describing the coupling between the edges and the equation
+    system.
 
-    The nodal analysis method derives `m` system equations from the input matrix, where
-    `m` is the number of nodes minus one (one of the nodes is defined as potential 0,
-    see [`NodalAnalysis::zero_potential_node`], hence its equation can be omitted).
-    Together with the `n` edges of the underlying [`Network`], this results in a matrix `m x n`
-    which directly describes the coupling between nodes and edges:
+    The nodal analysis method derives `m` system equations from the input
+    matrix, where `m` is the number of nodes minus one (one of the nodes is
+    defined as potential 0, see [`NodalAnalysis::zero_potential_node`], hence
+    its equation can be omitted). Together with the `n` edges of the underlying
+    [`Network`], this results in a matrix `m x n` which directly describes the
+    coupling between nodes and edges:
+
     * -1: Node is the source of the edge.
     * 0: Edge is not using the node.
     * 1: Node is the target of the edge.
 
-    Therefore, this matrix together with [`NodalAnalysis::edge_types`] describes the entire equation system of the nodal analysis.
+    Therefore, this matrix together with [`NodalAnalysis::edge_types`] describes
+    the entire equation system of the nodal analysis.
      */
     pub fn edge_to_node(&self) -> MatrixView<'_> {
         MatrixView::new(
@@ -221,12 +227,15 @@ impl NodalAnalysis {
     }
 
     /**
-    Returns a conversion matrix for calculating the node resistance matrix from the edge resistances.
+    Returns a conversion matrix for calculating the node resistance matrix from
+    the edge resistances.
 
-    This conversion matrix allows calculating the system matrix (the `A` in `A * x = b`). Each element
-    of the conversion matrix is a vector whose length is equal to that of the edge resistance vector otherwise.
-    Pairwise multiplication of this vector with the edge resistance vector and summing the resulting vector
-    up returns the value of the corresponding system matrix element.
+    This conversion matrix allows calculating the system matrix (the `A` in
+    `A * x = b`). Each element of the conversion matrix is a vector whose length
+    is equal to that of the edge resistance vector otherwise. Pairwise
+    multiplication of this vector with the edge resistance vector and summing
+    the resulting vector up returns the value of the corresponding system matrix
+    element.
 
     # Examples
 
@@ -294,23 +303,24 @@ impl NodalAnalysis {
 
     # Literature
 
-    1) Schmidt, Lorenz-Peter; Schaller, Gerd; Martius, Siegfried: Grundlagen der Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
+    1) Schmidt, Lorenz-Peter; Schaller, Gerd; Martius, Siegfried: Grundlagen
+       der Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
      */
     pub fn edge_to_node_resistance(&self) -> &ResistanceCoupling {
         return &self.resistance_coupling;
     }
 
     /**
-    Returns a conversion matrix from node to edge voltages.
-    This function is mainly meant to be used in custom Jacobian implementations.
+    Returns a conversion matrix from node to edge voltages. This function is
+    mainly meant to be used in custom Jacobian implementations.
 
-    As explained in the docstring of [`State`], a custom Jacobian
-    function receives the node voltages as an input argument. The matrix provided by
-    this function can then be used to calculate the edge currents via matrix
+    As explained in the docstring of [`State`], a custom Jacobian function
+    receives the node voltages as an input argument. The matrix provided by this
+    function can then be used to calculate the edge currents via matrix
     multiplication:
 
-    `C * n = e`, where `C` is this matrix, `n` is the node
-    voltage vector and `e` is the edge voltage vector.
+    `C * n = e`, where `C` is this matrix, `n` is the node voltage vector and
+    `e` is the edge voltage vector.
      */
     pub fn unknowns_to_edge_voltage(&self) -> MatrixView<'_> {
         MatrixView::new(
@@ -388,8 +398,8 @@ impl NodalAnalysis {
 
     /**
     Returns the index of the node which was chosen as the "zero potential" node.
-    This node is always the one with the most edges using it, as this
-    results in the most zeros in the system matrix of nodal analysis, hence reducing
+    This node is always the one with the most edges using it, as this results in
+    the most zeros in the system matrix of nodal analysis, hence reducing
     calculation load.
      */
     pub fn zero_potential_node(&self) -> usize {
@@ -400,7 +410,8 @@ impl NodalAnalysis {
 /**
 Determine the coupling between all edges of the given network and the nodes.
 
-See [`NodalAnalysis::edge_to_node`]. The matrix elements are f64 since this removes the need for type conversions.
+See [`NodalAnalysis::edge_to_node`]. The matrix elements are f64 since this
+removes the need for type conversions.
  */
 fn coupling_edge_to_node(network: &Network) -> (DMatrix<f64>, usize) {
     // Find the node with the most edges
@@ -463,11 +474,13 @@ fn coupling_unknowns_to_edge_voltage(
 }
 
 /**
-Calculates the "G" coupling matrix from https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html
+Calculates the "G" coupling matrix from
+https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html
 
-Each element of the conversion matrix is a vector whose length is equal to that of the edge resistance vector.
-Pairwise division of this vector by the edge resistance vector and summing the resulting vector
-up returns the value of the corresponding system matrix element.
+Each element of the conversion matrix is a vector whose length is equal to that
+of the edge resistance vector. Pairwise division of this vector by the edge
+resistance vector and summing the resulting vector up returns the value of the
+corresponding system matrix element.
  */
 fn coupling_edge_to_node_resistance(
     network: &Network,
@@ -502,12 +515,14 @@ fn coupling_edge_to_node_resistance(
 }
 
 /**
-Calculates the "z" coupling matrix from https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html
+Calculates the "z" coupling matrix from
+https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html
 
-To get the actual values of "z", simply multiply this matrix with the excitation vector.
-The excitation vector is simply the edge vector, where each source entry is the value of the source
-and each resistance value is set to zero. For example, for a network with 7 elements and sources at 0 (value = 3.4)
-and 5 (value = -1.5), the excitation vector is: [3.4; 0; 0; 0; 0; -1.5; 0].
+To get the actual values of "z", simply multiply this matrix with the excitation
+vector. The excitation vector is simply the edge vector, where each source entry
+is the value of the source and each resistance value is set to zero. For
+example, for a network with 7 elements and sources at 0 (value = 3.4) and 5
+(value = -1.5), the excitation vector is: [3.4; 0; 0; 0; 0; -1.5; 0].
  */
 fn coupling_excitation_edge_to_node(
     network: &Network,
@@ -553,12 +568,15 @@ fn coupling_excitation_edge_to_node(
 }
 
 /**
-Coupling matrix "B" between nodes and voltages. As described here: https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html
+Coupling matrix "B" between nodes and voltages. As described here:
+https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html
 
-The B matrix is an n×m matrix with only 0, 1 and -1 elements. Each location in the matrix corresponds to a particular voltage source (first dimension) or a node (second dimension).
-If the positive terminal of the ith voltage source is connected to node k, then the element (i,k) in the B matrix is a 1.
-If the negative terminal of the ith voltage source is connected to node k, then the element (i,k) in the B matrix is a -1.
-All other elements of the B matrix are 0
+The B matrix is an n×m matrix with only 0, 1 and -1 elements. Each location in
+the matrix corresponds to a particular voltage source (first dimension) or a
+node (second dimension). If the positive terminal of the ith voltage source is
+connected to node k, then the element (i,k) in the B matrix is a 1. If the
+negative terminal of the ith voltage source is connected to node k, then the
+element (i,k) in the B matrix is a -1. All other elements of the B matrix are 0
  */
 fn coupling_voltage_source_to_system(
     network: &Network,
@@ -592,12 +610,18 @@ fn coupling_voltage_source_to_system(
 }
 
 /**
- The system matrix A is assembled from four different matrices G, B, C and D as described in
-https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html:
-* The A matrix is (m+n)×(m+n) (n is the number of nodes, and m is the number of independent voltage sources). It is created as [G B; C D].
-* The G matrix is n×n and is determined by the interconnections between the passive circuit elements (resistors)
-* The B matrix is n×m and is determined by the connection of the voltage sources.
-* The C matrix is m×n and is determined by the connection of the voltage sources. ( B and C are closely related, particularly when only independent sources are considered).
+The system matrix A is assembled from four different matrices G, B, C and D as
+described in https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html:
+
+* The A matrix is (m+n)×(m+n) (n is the number of nodes, and m is the number of
+  independent voltage sources). It is created as [G B; C D].
+* The G matrix is n×n and is determined by the interconnections between the
+  passive circuit elements (resistors)
+* The B matrix is n×m and is determined by the connection of the voltage
+  sources.
+* The C matrix is m×n and is determined by the connection of the voltage
+  sources. (B and C are closely related, particularly when only independent
+  sources are considered).
 * The D matrix is m×m and is zero if only independent sources are considered.
 */
 fn initialize_system_matrix(network: &Network, edge_to_node: &DMatrix<f64>) -> DMatrix<f64> {
@@ -629,8 +653,8 @@ mod tests {
 
     use super::*;
 
-    /// Example network from the README.md (image see doc/example.svg)
-    /// The excitations can be adjusted via the `exc` input parameter.
+    /// Example network from the README.md (image see doc/example.svg) The
+    /// excitations can be adjusted via the `exc` input parameter.
     fn network_creation(first_exc_is_voltage: bool, second_exc_is_voltage: bool) -> Network {
         let first_edge = if first_exc_is_voltage {
             Type::Voltage

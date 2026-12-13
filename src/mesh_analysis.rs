@@ -35,7 +35,8 @@ In comparison to the closely related
 is available via the [`NodalAnalysis`](crate::nodal_analysis::NodalAnalysis)
 struct, mesh analysis is especially well suited for networks with many nodes and
 few loops (i.e. many elements in serial) or with many voltage sources. The
-number of equations is equal to the number of meshes ([`MeshAnalysis::mesh_count`]).
+number of equations is equal to the number of meshes
+([`MeshAnalysis::mesh_count`]).
 
 # Examples
 
@@ -220,17 +221,21 @@ impl NetworkAnalysisPriv for MeshAnalysis {
 
 impl MeshAnalysis {
     /**
-    Returns a matrix describing the coupling between the meshes and the equation system.
+    Returns a matrix describing the coupling between the meshes and the equation
+    system.
 
-    The mesh analysis method derives `m` system equations from the input matrix, where
-    `m` is the number of meshes.
-    Together with the `n` edges of the underlying [`Network`], this results in a matrix `m x n`
-    which directly describes the coupling between meshes and edges:
-    * -1: Mesh direction is opposite to edge direction (as defined via `source -> target`).
+    The mesh analysis method derives `m` system equations from the input matrix,
+    where `m` is the number of meshes. Together with the `n` edges of the
+    underlying [`Network`], this results in a matrix `m x n` which directly
+    describes the coupling between meshes and edges:
+
+    * -1: Mesh direction is opposite to edge direction (as defined via
+      `source -> target`).
     * 0: Edge is not part of the mesh.
     * 1: Mesh direction corresponds to edge direction.
 
-    Therefore, this matrix together with [`MeshAnalysis::edge_types`] describes the entire equation system of the mesh analysis.
+    Therefore, this matrix together with [`MeshAnalysis::edge_types`] describes
+    the entire equation system of the mesh analysis.
      */
     pub fn edge_to_mesh(&self) -> MatrixView<'_> {
         MatrixView::new(
@@ -241,16 +246,19 @@ impl MeshAnalysis {
     }
 
     /**
-    Returns a conversion matrix for calculating the mesh resistance matrix from the edge resistances.
+    Returns a conversion matrix for calculating the mesh resistance matrix from
+    the edge resistances.
 
-    This conversion matrix allows calculating the system matrix (the `A` in `A * x = b`). Each element
-    of the conversion matrix is a vector whose length is either zero (if the mesh with the same index as the column
-    has a current source) or equal to that of the edge resistance vector otherwise.
-    Pairwise multiplication of this vector with the edge resistance vector and summing the resulting vector
-    up returns the value of the corresponding system matrix element.
+    This conversion matrix allows calculating the system matrix (the `A` in
+    `A * x = b`). Each element of the conversion matrix is a vector whose length
+    is either zero (if the mesh with the same index as the column has a current
+    source) or equal to that of the edge resistance vector otherwise. Pairwise
+    multiplication of this vector with the edge resistance vector and summing
+    the resulting vector up returns the value of the corresponding system matrix
+    element.
 
-    This means that the system matrix columns for meshes containing a current source contains only zeros.
-    For further explanation, see \[1\], p. 62ff.
+    This means that the system matrix columns for meshes containing a current
+    source contains only zeros. For further explanation, see \[1\], p. 62ff.
 
     # Examples
 
@@ -314,16 +322,16 @@ impl MeshAnalysis {
     }
 
     /**
-    Returns a conversion matrix from mesh to edge currents.
-    This function is mainly meant to be used in custom Jacobian implementations.
+    Returns a conversion matrix from mesh to edge currents. This function is
+    mainly meant to be used in custom Jacobian implementations.
 
-    As explained in the docstring of [`State`], a custom Jacobian
-    function receives the mesh currents as an input argument. The matrix provided by
-    this function can then be used to calculate the edge currents via matrix
+    As explained in the docstring of [`State`], a custom Jacobian function
+    receives the mesh currents as an input argument. The matrix provided by this
+    function can then be used to calculate the edge currents via matrix
     multiplication:
 
-    `C * m = e`, where `C` is this matrix, `m` is the mesh
-    current vector and `e` is the edge current vector.
+    `C * m = e`, where `C` is this matrix, `m` is the mesh current vector and
+    `e` is the edge current vector.
      */
     pub fn unknowns_to_edge_currents(&self) -> MatrixView<'_> {
         MatrixView::new(
@@ -405,13 +413,17 @@ This is the single most important coupling matrix, because all other coupling
 matrices (excitation, resistnaces, ...) can be derived from it. It has the
 dimension m x n, where m is the number of meshes and n is the number of edges.
 Each value in this matrix is either -1, 0 or 1:
+
 * -1: The mesh direction opposes the edge direction (negative coupling)
 * 0: The edge is not included in the mesh (no coupling)
 * 1: Mesh and edge direction are identical (positive coupling)
-If two meshes share an edge, their coupling is identical to the product of the mesh-edge-couplings.
 
-The first `n` meshes are current source meshes, where `n` is the second value returned from this function.
-The matrix elements are f64 since this reduces the need for type conversions.
+If two meshes share an edge, their coupling is identical to the product of the
+mesh-edge-couplings.
+
+The first `n` meshes are current source meshes, where `n` is the second value
+returned from this function. The matrix elements are f64 since this reduces the
+need for type conversions.
  */
 fn coupling_edge_to_mesh(network: &Network) -> (DMatrix<f64>, usize) {
     let spanning_tree = find_spanning_tree(network.graph());
@@ -573,8 +585,8 @@ mod tests {
 
     use super::*;
 
-    /// Example network from the README.md (image see doc/example.svg)
-    /// The excitations can be adjusted via the `exc` input parameter.
+    /// Example network from the README.md (image see doc/example.svg) The
+    /// excitations can be adjusted via the `exc` input parameter.
     fn network_creation(first_exc_is_voltage: bool, second_exc_is_voltage: bool) -> Network {
         let first_edge = if first_exc_is_voltage {
             Type::Voltage

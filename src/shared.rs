@@ -2,12 +2,16 @@
 Shared network analysis components.
 
 This module contains the following elements:
-- [`NetworkAnalysis`], a trait implemented for both [`MeshAnalysis`](crate::MeshAnalysis) and
-[`NodalAnalysis`](crate::NodalAnalysis) which specifies a common interface for both construction
-and solving as well as the corresponding [`SolveError`].
-- [`SolverConfig`], a struct which defines the solver parameters for the underlying Newton-Raphson algorithm.
-- [`EdgeValueInputs`], an enum defining either constant or variable resistances, edge current / voltage sources as well
-as three aliases [`Resistances`], [`CurrentSources`] and [`VoltageSources`].
+
+- [`NetworkAnalysis`], a trait implemented for both
+  [`MeshAnalysis`](crate::MeshAnalysis) and
+  [`NodalAnalysis`](crate::NodalAnalysis) which specifies a common interface for
+  both construction and solving as well as the corresponding [`SolveError`].
+- [`SolverConfig`], a struct which defines the solver parameters for the
+  underlying Newton-Raphson algorithm.
+- [`EdgeValueInputs`], an enum defining either constant or variable resistances,
+  edge current / voltage sources as well as three aliases [`Resistances`],
+  [`CurrentSources`] and [`VoltageSources`].
 */
 
 use crate::{MatrixView, MatrixViewMut};
@@ -27,20 +31,23 @@ An error returned from a failed call to [`solve`](`NetworkAnalysis::solve`).
 #[derive(Debug, Clone)]
 pub enum SolveError {
     /**
-    The maximum number of iterations defined in [`SolverConfig`] has been reached
-    without finding a solution. Consider either increasing the iteration maximum or relaxing the tolerances
-    (see docstring of [`SolverConfig`]).
+    The maximum number of iterations defined in [`SolverConfig`] has been
+    reached without finding a solution. Consider either increasing the iteration
+    maximum or relaxing the tolerances (see docstring of [`SolverConfig`]).
     */
     MaxIterReached(usize),
     /**
-    The Jacobian has become singular. This can e.g. happen due to variable resistances / inductances
-    becoming (almost) zero. Make sure the provided [`EdgeValueInputs`] does return reasonable values for all inputs (e.g. by
-    clamping) and that the custom Jacobian function (if one is given) only returns finite, non-nan entries for the Jacobian.
+    The Jacobian has become singular. This can e.g. happen due to variable
+    resistances / inductances becoming (almost) zero. Make sure the provided
+    [`EdgeValueInputs`] does return reasonable values for all inputs (e.g. by
+    clamping) and that the custom Jacobian function (if one is given) only
+    returns finite, non-nan entries for the Jacobian.
      */
     SingularJacobian,
     /**
-    For one of resistance, current or voltage sources (see `slice_type`), the `Slice` variant has been used.
-    The length of the underlying slice is not equal to the edge count.
+    For one of resistance, current or voltage sources (see `slice_type`), the
+    `Slice` variant has been used. The length of the underlying slice is not
+    equal to the edge count.
      */
     SliceWrongLength {
         /// Slice type (resistance, current or voltage source).
@@ -51,8 +58,10 @@ pub enum SolveError {
         edge_count: usize,
     },
     /**
-    For one of resistance, current or voltage sources (see `idx_and_val_type`), the `IdxAndVals` variant has been used.
-    At least one of the indices (`idx`) is equal to or larger than the edge count, which would result in an out-of-bounds access.
+    For one of resistance, current or voltage sources (see `idx_and_val_type`),
+    the `IdxAndVals` variant has been used. At least one of the indices (`idx`)
+    is equal to or larger than the edge count, which would result in an
+    out-of-bounds access.
     */
     OutOfBoundsIdx {
         /// Edge type (resistance, current or voltage source).
@@ -63,7 +72,8 @@ pub enum SolveError {
         edge_count: usize,
     },
     /**
-    [`Resistances`] must always have positive values (larger than zero), but the negative value `val` was found at edge `idx`.
+    [`Resistances`] must always have positive values (larger than zero), but the
+    negative value `val` was found at edge `idx`.
      */
     NonPositiveResistance {
         /// Value of the non-positive resistance.
@@ -72,9 +82,11 @@ pub enum SolveError {
         idx: usize,
     },
     /**
-    If one of [`Resistances`], [`CurrentSources`] or [`VoltageSources`] produce a nonzero value `val` at edge `idx`,
-    but the edge has a different type `edge_type_at_idx`, this error variant is returned. As explained in the docstrings
-    of the two enums, they must only produce nonzero values for edges of the same type.
+    If one of [`Resistances`], [`CurrentSources`] or [`VoltageSources`] produce
+    a nonzero value `val` at edge `idx`, but the edge has a different type
+    `edge_type_at_idx`, this error variant is returned. As explained in the
+    docstrings of the two enums, they must only produce nonzero values for edges
+    of the same type.
      */
     NonzeroForMismatchedEdgeType {
         /// Value of the mismatched edge.
@@ -126,14 +138,14 @@ impl std::error::Error for SolveError {}
 /**
 Solution created by successfull [`solve`](NetworkAnalysis::solve) call
 
-This struct is created after an successfull call to solve and provides
-accessors to the calculated edge resistance, edge voltage and edge
-current (as slices) as well as the number of iterations. It borrows the edge information
-from internal buffers of the analysis struct ([`MeshAnalysis`](crate::MeshAnalysis)
-or [`NodalAnalysis`](crate::NodalAnalysis)), therefore it needs to be dropped
-before the next call to [`solve`](NetworkAnalysis::solve). This is enforced
-by the lifetime constraint. Consider copying the information from
-the slices returned by the accessor methods if it needs to persist.
+This struct is created after an successfull call to solve and provides accessors
+to the calculated edge resistance, edge voltage and edge current (as slices) as
+well as the number of iterations. It borrows the edge information from internal
+buffers of the analysis struct ([`MeshAnalysis`](crate::MeshAnalysis) or
+[`NodalAnalysis`](crate::NodalAnalysis)), therefore it needs to be dropped
+before the next call to [`solve`](NetworkAnalysis::solve). This is enforced by
+the lifetime constraint. Consider copying the information from the slices
+returned by the accessor methods if it needs to persist.
  */
 pub struct Solution<'a> {
     buf: &'a Buffer,
@@ -151,8 +163,9 @@ impl<'a> Solution<'a> {
     }
 
     /**
-    Returns a filtered view on [`Solution::resistances`], which shows only
-    those entries of the edge resistance slice where the corresponding edge is a resistance.
+    Returns a filtered view on [`Solution::resistances`], which shows only those
+    entries of the edge resistance slice where the corresponding edge is a
+    resistance.
      */
     pub fn resistances_and_indices(&'a self) -> EdgeValueAndType<'a> {
         return EdgeValueAndType {
@@ -163,8 +176,8 @@ impl<'a> Solution<'a> {
     }
 
     /**
-    Returns all edge resistances of the network.
-    If an edge is not a resistance, the corresponding entry in the slice is zero.
+    Returns all edge resistances of the network. If an edge is not a resistance,
+    the corresponding entry in the slice is zero.
      */
     pub fn resistances(&self) -> &[f64] {
         return self.buf.edge_resistances.as_slice();
@@ -202,14 +215,15 @@ impl<'a> Solution<'a> {
 }
 
 /**
-This struct contains the edge `values` (resistance, current or voltage) specified by its field `value_type`.
-It is usually created from the [`Solution::resistances_and_indices`] method, but can also be constructuted
+This struct contains the edge `values` (resistance, current or voltage)
+specified by its field `value_type`. It is usually created from the
+[`Solution::resistances_and_indices`] method, but can also be constructuted
 manually if needed.
 
-The struct methods provide iterators ([`EdgeValueAndType::iter`] and the parallelized
-variant [`EdgeValueAndType::par_iter`]) which return only those entries of `values`
-where the edge type corresponds to `value_type` as well as the corresponding edge index.
-See [`EdgeValueAndType::iter`] for an example.
+The struct methods provide iterators ([`EdgeValueAndType::iter`] and the
+parallelized variant [`EdgeValueAndType::par_iter`]) which return only those
+entries of `values` where the edge type corresponds to `value_type` as well as
+the corresponding edge index. See [`EdgeValueAndType::iter`] for an example.
  */
 #[derive(Debug)]
 pub struct EdgeValueAndType<'a> {
@@ -223,14 +237,16 @@ pub struct EdgeValueAndType<'a> {
 
 impl<'a> EdgeValueAndType<'a> {
     /**
-    Returns an iterator over the value (resistance, current or voltage) and the corresponding edge index.
-    This index is always within bounds of `values` and `edge_types`.
+    Returns an iterator over the value (resistance, current or voltage) and the
+    corresponding edge index. This index is always within bounds of `values` and
+    `edge_types`.
 
     # Example
 
-    The following entries are the solutions of a network, where the second edge is a voltage source,
-    all other edges are resistances. The iterator makes sure only "real" resistance values (belonging
-    to actual resistances) are returned.
+    The following entries are the solutions of a network, where the second edge
+    is a voltage source, all other edges are resistances. The iterator makes
+    sure only "real" resistance values (belonging to actual resistances) are
+    returned.
     ```
     use network_analysis::{Type, EdgeValueAndType};
 
@@ -266,7 +282,8 @@ impl<'a> EdgeValueAndType<'a> {
     }
 
     /**
-    Parallelized (threaded) variant of [`EdgeValueAndType::iter`] (based on [`rayon`]).
+    Parallelized (threaded) variant of [`EdgeValueAndType::iter`] (based on
+    [`rayon`]).
      */
     pub fn par_iter(&self) -> impl ParallelIterator<Item = (usize, f64)> {
         return self
@@ -286,13 +303,17 @@ impl<'a> EdgeValueAndType<'a> {
 }
 
 /**
-A variant of [`EdgeValueAndType`] which returns mutable references to the value(s).
+A variant of [`EdgeValueAndType`] which returns mutable references to the
+value(s).
 
-This struct is provided as an argument for [`EdgeValueInputs::Function`] or [`EdgeValueInputs::Function`] by [`NetworkAnalysis::solve`]
-to give a filtered view on the current / voltage sources (via its iterators [`EdgeValueAndTypeMut::iter_mut`] and the parallelized
-variant [`EdgeValueAndTypeMut::par_iter_mut`]). This makes it easier to avoid populating the underlying slices with wrong entries
-(e.g. writing a resistance value to a current source edge). The underlying slice is still available in the `values` field.
-See [`EdgeValueAndTypeMut::iter_mut`] for an example.
+This struct is provided as an argument for [`EdgeValueInputs::Function`] or
+[`EdgeValueInputs::Function`] by [`NetworkAnalysis::solve`] to give a filtered
+view on the current / voltage sources (via its iterators
+[`EdgeValueAndTypeMut::iter_mut`] and the parallelized variant
+[`EdgeValueAndTypeMut::par_iter_mut`]). This makes it easier to avoid populating
+the underlying slices with wrong entries (e.g. writing a resistance value to a
+current source edge). The underlying slice is still available in the `values`
+field. See [`EdgeValueAndTypeMut::iter_mut`] for an example.
  */
 #[derive(Debug)]
 pub struct EdgeValueAndTypeMut<'a> {
@@ -306,13 +327,15 @@ pub struct EdgeValueAndTypeMut<'a> {
 
 impl<'a> EdgeValueAndTypeMut<'a> {
     /**
-    Returns an iterator over a mutable reference of the value (resistance, current or voltage) and the corresponding edge index.
-    This index is always within bounds of `values` and `edge_types`.
+    Returns an iterator over a mutable reference of the value (resistance,
+    current or voltage) and the corresponding edge index. This index is always
+    within bounds of `values` and `edge_types`.
 
     # Example
 
-    All resistances of a network are dependent on the current going through them (formula `r = 1 + current^2`).
-    Using [`EdgeValueAndTypeMut`], this can be realized in a very simple way.
+    All resistances of a network are dependent on the current going through them
+    (formula `r = 1 + current^2`). Using [`EdgeValueAndTypeMut`], this can be
+    realized in a very simple way.
     ```
     use network_analysis::{Type, EdgeValueAndTypeMut, FunctionArgs};
 
@@ -364,7 +387,8 @@ impl<'a> EdgeValueAndTypeMut<'a> {
     }
 
     /**
-    Parallelized (threaded) variant of [`EdgeValueAndTypeMut::iter_mut`] (based on [`rayon`]).
+    Parallelized (threaded) variant of [`EdgeValueAndTypeMut::iter_mut`] (based
+    on [`rayon`]).
      */
     pub fn par_iter_mut(&mut self) -> impl ParallelIterator<Item = (usize, &'_ mut f64)> {
         return self
@@ -383,8 +407,9 @@ impl<'a> EdgeValueAndTypeMut<'a> {
 }
 
 /**
-A simple container for the values provided to [`EdgeValueInputs::Function`] or [`EdgeValueInputs::Function`] by the [`NetworkAnalysis::solve`] method.
-See [`EdgeValueAndTypeMut::iter_mut`] for an example on how to use it.
+A simple container for the values provided to [`EdgeValueInputs::Function`] or
+[`EdgeValueInputs::Function`] by the [`NetworkAnalysis::solve`] method. See
+[`EdgeValueAndTypeMut::iter_mut`] for an example on how to use it.
  */
 pub struct FunctionArgs<'a> {
     /// See [`EdgeValueAndTypeMut`].
@@ -397,53 +422,71 @@ pub struct FunctionArgs<'a> {
 
 /**
 Trait which defines functionality shared between
-[`MeshAnalysis`](crate::MeshAnalysis) and [`NodalAnalysis`](crate::NodalAnalysis).
+[`MeshAnalysis`](crate::MeshAnalysis) and
+[`NodalAnalysis`](crate::NodalAnalysis).
  */
 pub trait NetworkAnalysis: Sized {
     /// The analysis formulation implemented by this type.
     const METHOD: AnalysisMethod;
 
     /**
-    Creates a new [`MeshAnalysis`](crate::MeshAnalysis) or [`NodalAnalysis`](crate::NodalAnalysis) instance from the given network.
-    Since the network has already been checked during its creation, this operation is infallible.
+    Creates a new [`MeshAnalysis`](crate::MeshAnalysis) or
+    [`NodalAnalysis`](crate::NodalAnalysis) instance from the given network.
+    Since the network has already been checked during its creation, this
+    operation is infallible.
      */
     fn new(network: &Network) -> Self;
 
     /**
     Tries to solve the network for the given excitations and resistances.
 
-    This is the central method of [`NetworkAnalysis`] which tries to calculate a [`Solution`] which satisfies the given
-    constraints (excitations and resistance).
-    Depending on the chosen method ([`MeshAnalysis`](crate::MeshAnalysis) or [`NodalAnalysis`](crate::NodalAnalysis)),
-    the problem is transformed into a matrix equation of the type `A * x = b` using the [mesh](https://en.wikipedia.org/wiki/Mesh_analysis)
-    or [nodal](https://en.wikipedia.org/wiki/Nodal_analysis) methods.
-    Such a system can be solved directly if `A` and `b` (resistances and excitations) are constant. If they aren't, the system
-    is solved iteratively with the [Newton-Raphson](https://en.wikipedia.org/wiki/Newton%27s_method) algorithm.
+    This is the central method of [`NetworkAnalysis`] which tries to calculate a
+    [`Solution`] which satisfies the given constraints (excitations and
+    resistance). Depending on the chosen method
+    ([`MeshAnalysis`](crate::MeshAnalysis) or
+    [`NodalAnalysis`](crate::NodalAnalysis)), the problem is transformed into a
+    matrix equation of the type `A * x = b` using the
+    [mesh](https://en.wikipedia.org/wiki/Mesh_analysis) or
+    [nodal](https://en.wikipedia.org/wiki/Nodal_analysis) methods. Such a system
+    can be solved directly if `A` and `b` (resistances and excitations) are
+    constant. If they aren't, the system is solved iteratively with the
+    [Newton-Raphson](https://en.wikipedia.org/wiki/Newton%27s_method) algorithm.
 
     This method expects the following mandatory information:
+
     - `resistances`: EdgeValueInputs of the network, see [`Resistances`].
     - `current_src`: Current excitation of the network, see [`CurrentSources`].
     - `voltage_src`: Voltage excitation of the network, see [`VoltageSources`].
 
-    Additionally, the iteration can be sped up with the following optional arguments:
-    - `initial_edge_resistances`: If provided, these values will be used for the initial guess of the edge resistances
-    (in further iterations, the Newton-Raphson algorithm calculates the edge resistances). If not provided,
-    the initial guess is 1 for all edges. Providing a reasonable guess here (e.g. stemming from further knowledge
-    of the system) can reduce the number of iterations and therefore speed up the solution process. The argument has
-    no influence if the system can be solved directly.
-    - `initial_edge_currents`: If provided, these values will be used for the initial guess of the edge currents
-    (in further iterations, the Newton-Raphson algorithm calculates the edge currents). If not provided,
-    the initial guess is 0 for all edges. See bullet point `initial_edge_resistances` for further information.
-    - `jacobian`: Optional callback receiving a mutable Jacobian view and immutable [`State`].
-      See the documentation of [`State`] for an example for the callback.
+    Additionally, the iteration can be sped up with the following optional
+    arguments:
+
+    - `initial_edge_resistances`: If provided, these values will be used for the
+      initial guess of the edge resistances (in further iterations, the
+      Newton-Raphson algorithm calculates the edge resistances). If not
+      provided, the initial guess is 1 for all edges. Providing a reasonable
+      guess here (e.g. stemming from further knowledge of the system) can reduce
+      the number of iterations and therefore speed up the solution process. The
+      argument has no influence if the system can be solved directly.
+    - `initial_edge_currents`: If provided, these values will be used for the
+      initial guess of the edge currents (in further iterations, the
+      Newton-Raphson algorithm calculates the edge currents). If not provided,
+      the initial guess is 0 for all edges. See bullet point
+      `initial_edge_resistances` for further information.
+    - `jacobian`: Optional callback receiving a mutable Jacobian view and
+      immutable [`State`]. See the documentation of [`State`] for an example for
+      the callback.
 
     Lastly, the Newton-Raphson algorithm requires some configuration parameters:
-    - `config`: See [`SolverConfig`]. This struct provides reasonable defaults via its [`Default`] implementation.
+
+    - `config`: See [`SolverConfig`]. This struct provides reasonable defaults
+      via its [`Default`] implementation.
 
     # Examples
 
-    The following example shows how to solve a network with both current and voltage source and a resistance value
-    which depends on the current going through it.
+    The following example shows how to solve a network with both current and
+    voltage source and a resistance value which depends on the current going
+    through it.
 
     ```
     use std::collections::HashMap;
@@ -545,9 +588,9 @@ pub trait NetworkAnalysis: Sized {
 /**
 This trait provides the actual implementation of [`NetworkAnalysis::solve`].
 
-The implementation relies on various private structs (to which the trait
-needs to provide accessors). To avoid making all these structs public
-and to minimize the interface of [`NetworkAnalysis`], this approach was chosen.
+The implementation relies on various private structs (to which the trait needs
+to provide accessors). To avoid making all these structs public and to minimize
+the interface of [`NetworkAnalysis`], this approach was chosen.
  */
 pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
     /**
@@ -571,7 +614,8 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
     );
 
     /**
-    Combines resistance and edge coupling to either resistance or conductance (depending on the analysis type).
+    Combines resistance and edge coupling to either resistance or conductance
+    (depending on the analysis type).
      */
     fn combine_resistance_and_coupling(edge: f64, coupling: f64) -> f64;
 
@@ -876,45 +920,57 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
 /**
 Solver parameters used in the [`NetworkAnalysis::solve`] function.
 
-The default values given for each field are used in the implementation of the [`Default`] trait.
+The default values given for each field are used in the implementation of the
+[`Default`] trait.
 
 # Features
 
-This struct can be serialized / deserialized via the [serde](https://crates.io/crates/serde)
-crate if the `serde` feature is enabled.
+This struct can be serialized / deserialized via the
+[serde](https://crates.io/crates/serde) crate if the `serde` feature is enabled.
 */
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SolverConfig {
     /**
-    This value is used to create a "zeroth" iteration value which is necessary to start the first iteration. This is a heuristic value
-    which can be varied if the solver does not converge. Default is 0.9.
+    This value is used to create a "zeroth" iteration value which is necessary
+    to start the first iteration. This is a heuristic value which can be varied
+    if the solver does not converge. Default is 0.9.
      */
     pub prev_value_variation: f64,
     /**
-    The Newton-Raphson algorithmus used in the implementations of [`NetworkAnalysis`] uses the [`ulps_eq`] from the [approx] crate in order
-    to determine whether the root has been found with sufficient precision (i.e., `f(x_0) == 0` is approximately fulfilled). [`ulps_eq`] uses both an absolute
-    difference check (using the `epsilon` field) and an ULPs (using `max_ulps` field) comparison. For the former check,  is used.
-    Default is the square root of the machine precision (`std::f64::EPSILON.sqrt()`).
+    The Newton-Raphson algorithmus used in the implementations of
+    [`NetworkAnalysis`] uses the [`ulps_eq`] from the [approx] crate in order to
+    determine whether the root has been found with sufficient precision (i.e.,
+    `f(x_0) == 0` is approximately fulfilled). [`ulps_eq`] uses both an absolute
+    difference check (using the `epsilon` field) and an ULPs (using `max_ulps`
+    field) comparison. For the former check, is used. Default is the square root
+    of the machine precision (`std::f64::EPSILON.sqrt()`).
      */
     pub epsilon: f64,
-    ///  See `epsilon`. Default is 4.
+    /// See `epsilon`. Default is 4.
     pub max_ulps: u32,
-    /// Maximum number of iterations of the underlying Newton-Raphson solver. When `maxiter` is exceeded, the solver terminates with an error. Default is 200.
+    /// Maximum number of iterations of the underlying Newton-Raphson solver.
+    /// When `maxiter` is exceeded, the solver terminates with an error. Default
+    /// is 200.
     pub maxiter: usize,
     /**
-    If no custom Jacobian function is given, the Jacobian is calculated as a finite difference approximation (see \[1\])
-    This field `finite_difference_stepwidth` corresponds to the stepwidth `h`.
-    Default is the square root of the machine precision (`std::f64::EPSILON.sqrt()`).
+    If no custom Jacobian function is given, the Jacobian is calculated as a
+    finite difference approximation (see \[1\]) This field
+    `finite_difference_stepwidth` corresponds to the stepwidth `h`. Default is
+    the square root of the machine precision (`std::f64::EPSILON.sqrt()`).
 
-    1) Pauletti, Ruy & Almeida Neto, Edgard: A finite-difference approximation to Newton´s Method Jacobian Matrices. IABSE-IASS Symposium London 2011).
+    1) Pauletti, Ruy & Almeida Neto, Edgard: A finite-difference approximation
+    to Newton´s Method Jacobian Matrices. IABSE-IASS Symposium London 2011).
      */
     pub finite_difference_stepwidth: f64,
     /**
-    As described in \[2\], the dampening factor tau can be used to increase the convergence
-    probability at the cost of higher iteration time. Default is 1.0 (no dampening).
+    As described in \[2\], the dampening factor tau can be used to increase the
+    convergence probability at the cost of higher iteration time. Default is 1.0
+    (no dampening).
 
-    2) Okawa, Hirotada et al.: The W4 method: A new multi-dimensional root-finding scheme for nonlinear systems of equations. Applied Numerical Mathematics 183 (2023) 157-172.
+    2) Okawa, Hirotada et al.: The W4 method: A new multi-dimensional
+    root-finding scheme for nonlinear systems of equations. Applied Numerical
+    Mathematics 183 (2023) 157-172.
      */
     pub dampening: f64,
 }
@@ -938,7 +994,8 @@ impl SolverConfig {
 
 impl Default for SolverConfig {
     /**
-    Creates a default [`SolverConfig`]. See the docstring of the struct for the default parameters values.
+    Creates a default [`SolverConfig`]. See the docstring of the struct for the
+    default parameters values.
      */
     fn default() -> Self {
         Self {
@@ -953,32 +1010,33 @@ impl Default for SolverConfig {
 }
 
 /**
-This struct is used to create the type alias [`CurrentSources`] of [`EdgeValueInputs`].
-It is usually not necessary to construct it directly.
+This struct is used to create the type alias [`CurrentSources`] of
+[`EdgeValueInputs`]. It is usually not necessary to construct it directly.
 Please see the docstring of [`EdgeValueInputs`] for details.
  */
 #[derive(Clone, Copy)]
 pub struct CurrentSource;
 
 /**
-This struct is used to create the type alias [`VoltageSources`] of [`EdgeValueInputs`].
-It is usually not necessary to construct it directly.
+This struct is used to create the type alias [`VoltageSources`] of
+[`EdgeValueInputs`]. It is usually not necessary to construct it directly.
 Please see the docstring of [`EdgeValueInputs`] for details.
  */
 #[derive(Clone, Copy)]
 pub struct VoltageSource;
 
 /**
-This struct is used to create the type alias [`Resistances`] of [`EdgeValueInputs`].
-It is usually not necessary to construct it directly.
+This struct is used to create the type alias [`Resistances`] of
+[`EdgeValueInputs`]. It is usually not necessary to construct it directly.
 Please see the docstring of [`EdgeValueInputs`] for details.
  */
 #[derive(Clone, Copy)]
 pub struct Resistance;
 
 /**
-This trait describes how to convert the types [`CurrentSource`], [`VoltageSource`] and [`Resistance`]
-into variants of [`Type`]. It is usually not necessary to implement it for your own types or to use its methods.
+This trait describes how to convert the types [`CurrentSource`],
+[`VoltageSource`] and [`Resistance`] into variants of [`Type`]. It is usually
+not necessary to implement it for your own types or to use its methods.
  */
 pub trait DeriveEdgeType: Clone + Copy {
     /**
@@ -1006,42 +1064,54 @@ impl DeriveEdgeType for VoltageSource {
 }
 
 /**
-Type alias of [`EdgeValueInputs`] used for resistances. Please see the docstring of [`EdgeValueInputs`] for details.
+Type alias of [`EdgeValueInputs`] used for resistances. Please see the docstring
+of [`EdgeValueInputs`] for details.
  */
 pub type Resistances<'a> = EdgeValueInputs<'a, Resistance>;
 
 /**
-Type alias of [`EdgeValueInputs`] used for current sources. Please see the docstring of [`EdgeValueInputs`] for details.
+Type alias of [`EdgeValueInputs`] used for current sources. Please see the
+docstring of [`EdgeValueInputs`] for details.
  */
 pub type CurrentSources<'a> = EdgeValueInputs<'a, CurrentSource>;
 
 /**
-Type alias of [`EdgeValueInputs`] used for voltage sources. Please see the docstring of [`EdgeValueInputs`] for details.
+Type alias of [`EdgeValueInputs`] used for voltage sources. Please see the
+docstring of [`EdgeValueInputs`] for details.
  */
 pub type VoltageSources<'a> = EdgeValueInputs<'a, VoltageSource>;
 
 /**
-Enum defining the edge input values for current / voltage excitations or resistances as either constants or via functions.
+Enum defining the edge input values for current / voltage excitations or
+resistances as either constants or via functions.
 
 Resistance values must always be strictly positive (larger than zero).
  */
 #[derive(Clone, Copy)]
 pub enum EdgeValueInputs<'a, T: DeriveEdgeType> {
     /**
-    If all current / voltage excitations or resistances are constant, it can be convenient to provide their values as a slice.
-    This slice has to fulfill the following constraints:
+    If all current / voltage excitations or resistances are constant, it can be
+    convenient to provide their values as a slice. This slice has to fulfill the
+    following constraints:
+
     - Its length must be equal to the number of edges.
     - If an edge has another type, its corresponding entry must be zero.
-    - If an edge is a resistance, its corresponding slice entry must be larger than zero.
-    These conditions are checked at the start of a call to [`NetworkAnalysis::solve`] and a
-    [`SolveError`] is returned if they're not fulfilled.
+    - If an edge is a resistance, its corresponding slice entry must be larger
+      than zero.
+
+    These conditions are checked at the start of a call to
+    [`NetworkAnalysis::solve`] and a [`SolveError`] is returned if they're not
+    fulfilled.
      */
     Slice(&'a [f64]),
     /**
-    This is an alternative to [`EdgeValueInputs::Slice`] where the values are provided directly
-    together with their indices as a tuple `(index, value)` - useful if the network does not contain many current / voltage excitations or resistances.
+    This is an alternative to [`EdgeValueInputs::Slice`] where the values are
+    provided directly together with their indices as a tuple `(index, value)` -
+    useful if the network does not contain many current / voltage excitations or
+    resistances.
 
-    For example, these two `Resistances` lead in the same resultat when used in a `solve` call:
+    For example, these two `Resistances` lead in the same resultat when used in
+    a `solve` call:
     ```
     use network_analysis::Resistances;
 
@@ -1050,39 +1120,45 @@ pub enum EdgeValueInputs<'a, T: DeriveEdgeType> {
     ```
 
     The indices have to fulfill the following constraints:
+
     - They must be within bounds (i.e. smaller than the number of edges)-
     - They must not contain duplicates.
     - They must not index edges of a different type.
-    Additionally, the values must always be larger than zero
-    These conditions are checked at the start of a call to [`NetworkAnalysis::solve`] and a
+
+    Additionally, the values must always be larger than zero. These conditions
+    are checked at the start of a call to [`NetworkAnalysis::solve`] and a
     [`SolveError`] is returned if they're not fulfilled.
      */
     IdxAndVals(&'a [(usize, f64)]),
     /**
-    This variant can be used to represent variable resistances - for example, resistances whose
-    value depends on the current going through them. It wraps a user-provided function pointer
-    which takes a single argument [`FunctionArgs`]. This argument contains the edge currents
-    and voltages of the current iteration and a [`EdgeValueAndTypeMut`] wrapper over a mutable
+    This variant can be used to represent variable resistances - for example,
+    resistances whose value depends on the current going through them. It wraps
+    a user-provided function pointer which takes a single argument
+    [`FunctionArgs`]. This argument contains the edge currents and voltages of
+    the current iteration and a [`EdgeValueAndTypeMut`] wrapper over a mutable
     edge resistance slice. See [`EdgeValueAndTypeMut::iter_mut`] for an example.
     */
     Function(&'a dyn Fn(FunctionArgs<'_>)),
     /**
-    If no edges of the specified type exist within the network, this variant can be used.
-    The `PhantomData` marker is needed to specify the edge type (current source, voltage source or resistance).
+    If no edges of the specified type exist within the network, this variant can
+    be used. The `PhantomData` marker is needed to specify the edge type
+    (current source, voltage source or resistance).
      */
     None(PhantomData<T>),
 }
 
 impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
     /**
-    Creates the `EdgeValueInputs::None` variant without the need of explicitly providing `PhantomData` as input.
+    Creates the `EdgeValueInputs::None` variant without the need of explicitly
+    providing `PhantomData` as input.
      */
     pub fn none() -> Self {
         return Self::None(PhantomData);
     }
 
     /**
-    Checks if `self` is valid according to the constraints outlined in the docstrings of the variants.
+    Checks if `self` is valid according to the constraints outlined in the
+    docstrings of the variants.
      */
     pub fn check(&self, edge_types: &[Type]) -> Result<(), SolveError> {
         let edge_count = edge_types.len();
@@ -1151,7 +1227,8 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
     }
 
     /**
-    Populates the edge values given in `args` (field `edge_value_and_type.values`) using `self`.
+    Populates the edge values given in `args` (field
+    `edge_value_and_type.values`) using `self`.
 
     # Example
     ```
@@ -1219,7 +1296,8 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
     }
 
     /**
-    Returns true, if the excitation is constant (true for all enum variants except [`EdgeValueInputs::Function`]).
+    Returns true, if the excitation is constant (true for all enum variants
+    except [`EdgeValueInputs::Function`]).
 
     # Example
     ```
@@ -1256,16 +1334,22 @@ pub enum AnalysisMethod {
 }
 
 /**
-A struct containing information about the nonlinear equation system (both its general structure and the concrete values of its component).
-[`State`] provides this information to a user-supplied Jacobian calculation function.
+A struct containing information about the nonlinear equation system (both its
+general structure and the concrete values of its component). [`State`] provides
+this information to a user-supplied Jacobian calculation function.
 
-The network solver tries to solve the general matrix equation `A * x = b`, with `A` being the coefficient matrix,
-`x` being the unknowns (the mesh currents for [`MeshAnalysis`](`crate::MeshAnalysis`) or the node potential for [`NodalAnalysis`](`crate::NodalAnalysis`)
-and `b` being the excitations (current and / or voltage sources).
+The network solver tries to solve the general matrix equation `A * x = b`, with
+`A` being the coefficient matrix, `x` being the unknowns (the mesh currents for
+[`MeshAnalysis`](`crate::MeshAnalysis`) or the node potential for
+[`NodalAnalysis`](`crate::NodalAnalysis`) and `b` being the excitations (current
+and / or voltage sources).
 
-This is equivalent to searching the root of `A * x - b = 0`, hence the Newton-Raphson root finding algorithm can be applied. This requires calculating
-the Jacobian, where every equation of the system is derived by every value of `x` (see <https://en.wikipedia.org/wiki/Jacobian_matrix_and_determinant>).
-By default, the network solver uses a finite differences approximation of the Jacobian, but providing an analytical calculation method function return
+This is equivalent to searching the root of `A * x - b = 0`, hence the
+Newton-Raphson root finding algorithm can be applied. This requires calculating
+the Jacobian, where every equation of the system is derived by every value of
+`x` (see <https://en.wikipedia.org/wiki/Jacobian_matrix_and_determinant>). By
+default, the network solver uses a finite differences approximation of the
+Jacobian, but providing an analytical calculation method function can return
 better results with regards to the number of iterations needed.
 
 The following example shows how to write a custom Jacobian calculation function.
@@ -1307,15 +1391,19 @@ let voltages = EdgeValueInputs::Slice(&[2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
 let config = SolverConfig::default();
 
 /**
-The derivative of `b` with respect to `x` is zero (voltage sources are constant).
-The derivative `d(A * x)/dx` can be rewritten as `dA/dx * x + A * dx/dx` (product rule).
-`dx/dx` is the unity vector, hence the equation simplifies to `dA/dx * x + A`.
+The derivative of `b` with respect to `x` is zero (voltage sources are
+constant). The derivative `d(A * x)/dx` can be rewritten as
+`dA/dx * x + A * dx/dx` (product rule). `dx/dx` is the unity vector, hence the
+equation simplifies to `dA/dx * x + A`.
 
-To calculate `dA/dx`, one needs to understand that the elements (sum of resistances in this case) of `A` are a
-function of the individual edge currents, not of `x` (`x` is a sum of multiple edge currents).
-Therefore, the following formula results for deriving any matrix element by x:
+To calculate `dA/dx`, one needs to understand that the elements (sum of
+resistances in this case) of `A` are a function of the individual edge currents,
+not of `x` (`x` is a sum of multiple edge currents). Therefore, the following
+formula results for deriving any matrix element by x:
 `dA[row, col]/dx[row] = d(edge_current[0])/dx[row] * d(edge_resistance[0])/d(edge_current[0]) + d(edge_current[1])/dx[row] * d(edge_resistance[1])/d(edge_current[1]) + ...`
-The value of `d(edge_current[edge])/dx[row]` is equal to `-data.edge_to_system[(row, edge)]` (which describes the coupling between meshes and edges).
+The value of `d(edge_current[edge])/dx[row]` is equal to
+`-data.edge_to_system[(row, edge)]` (which describes the coupling between meshes
+and edges).
 */
 fn calc_jacobian(mut jacobian: MatrixViewMut<'_>, state: State<'_>) {
     let ncols = jacobian.ncols();
@@ -1358,10 +1446,11 @@ for (curr_fd, curr_an) in edge_currents_fd.iter().cloned().zip(edge_currents_an.
 }
 ```
 */
-/// Immutable snapshot of the nonlinear system state passed to a custom Jacobian.
+/// Immutable snapshot of the nonlinear system state passed to a custom
+/// Jacobian.
 ///
-/// Matrix accessors and iterators follow the column-major ordering documented by
-/// [`MatrixView`]. Vector accessors return ordinary slices.
+/// Matrix accessors and iterators follow the column-major ordering documented
+/// by [`MatrixView`]. Vector accessors return ordinary slices.
 pub struct State<'a> {
     method: AnalysisMethod,
     coefficient_matrix: &'a [f64],
@@ -1395,7 +1484,8 @@ impl<'a> State<'a> {
             self.coefficient_matrix_shape.1,
         )
     }
-    /// Current unknown vector `x` (mesh currents or node potentials and source currents).
+    /// Current unknown vector `x` (mesh currents or node potentials and source
+    /// currents).
     pub fn unknowns(&self) -> &'a [f64] {
         self.unknowns
     }
@@ -1411,7 +1501,8 @@ impl<'a> State<'a> {
             self.edge_to_system_shape.1,
         )
     }
-    /// Transformation from unknowns to edge currents (mesh) or voltages (nodal).
+    /// Transformation from unknowns to edge currents (mesh) or voltages
+    /// (nodal).
     pub fn unknowns_to_edges(&self) -> MatrixView<'a> {
         MatrixView::new(
             self.unknowns_to_edges,
@@ -1419,7 +1510,8 @@ impl<'a> State<'a> {
             self.unknowns_to_edges_shape.1,
         )
     }
-    /// Per-edge coupling coefficients for the resistance- or conductance-dependent matrix.
+    /// Per-edge coupling coefficients for the resistance- or
+    /// conductance-dependent matrix.
     pub fn resistance_coupling(&self) -> &'a ResistanceCoupling {
         self.resistance_coupling
     }
@@ -1482,7 +1574,8 @@ impl ResistanceCoupling {
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &[f64]> {
         self.entries.iter().map(Vec::as_slice)
     }
-    /// Returns the coefficient slice at `(row, column)`, or `None` if out of bounds.
+    /// Returns the coefficient slice at `(row, column)`, or `None` if out of
+    /// bounds.
     pub fn get(&self, row: usize, col: usize) -> Option<&[f64]> {
         if row < self.nrows && col < self.ncols {
             self.entries.get(col * self.nrows + row).map(Vec::as_slice)
@@ -1539,7 +1632,8 @@ impl CoefficientMatrix {
     }
 
     /**
-    Update the internally cached network coefficient matrix (`self.coefficient_matrix`) and return a reference to it.
+    Update the internally cached network coefficient matrix
+    (`self.coefficient_matrix`) and return a reference to it.
 
     Returns `(edge_resistances, coefficient_matrix)`.
      */
@@ -1577,7 +1671,8 @@ impl CoefficientMatrix {
 }
 
 /**
-Struct to calculate the edge-wise excitation and converting it into a network excitation (the `b` in `A * x = b`).
+Struct to calculate the edge-wise excitation and converting it into a network
+excitation (the `b` in `A * x = b`).
  */
 #[derive(Debug, Clone)]
 pub(crate) struct NetworkExcitation {
@@ -1600,7 +1695,8 @@ impl NetworkExcitation {
     }
 
     /**
-    Update the internally cached network excitation (`self.network`) and return a reference to it.
+    Update the internally cached network excitation (`self.network`) and return
+    a reference to it.
      */
     pub(crate) fn calculate(
         &mut self,
@@ -1756,8 +1852,8 @@ impl Buffer {
     }
 
     /**
-    Copy the buffers of edge resistance, edge currents and edge voltages into the
-    `_prev` buffers.
+    Copy the buffers of edge resistance, edge currents and edge voltages into
+    the `_prev` buffers.
      */
     pub(crate) fn update_prev(&mut self) {
         self.edge_resistances_prev

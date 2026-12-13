@@ -1,12 +1,14 @@
 /*!
 Tools for creating a [`Network`].
 
-This module provides the [`Network`] struct, which is used to construct [`MeshAnalysis`](crate::MeshAnalysis) and
-[`NodalAnalysis`](crate::NodalAnalysis) instances. A [`Network`] is essentially a wrapper around a
-[`UnGraph<usize, Excitation>`] which makes sure the network represented by the graph is suitable
-for these network analysis methods. Furthermore, this module also contains the [`BuildError`] struct,
-which covers the different reasons why a graph might not be a valid [`Network`]. See their respective
-docstrings for further information.
+This module provides the [`Network`] struct, which is used to construct
+[`MeshAnalysis`](crate::MeshAnalysis) and
+[`NodalAnalysis`](crate::NodalAnalysis) instances. A [`Network`] is essentially
+a wrapper around a [`UnGraph<usize, Excitation>`] which makes sure the network
+represented by the graph is suitable for these network analysis methods.
+Furthermore, this module also contains the [`BuildError`] struct, which covers
+the different reasons why a graph might not be a valid [`Network`]. See their
+respective docstrings for further information.
 */
 
 use std::{cmp::PartialEq, collections::VecDeque};
@@ -23,7 +25,8 @@ use serde::{Deserialize, Serialize};
 /**
 An error returned from a failed attempt of creating a [`Network`] from a graph.
 
-The diagram below shows a graph which fails to represent a valid electrical circuit:
+The diagram below shows a graph which fails to represent a valid electrical
+circuit:
 ```text
  ┌──┬─[1]─┬─[5]─
  │  │    [2]
@@ -31,20 +34,26 @@ The diagram below shows a graph which fails to represent a valid electrical circ
  │  │    [3]
  └──┴─[4]─┘
 ```
-- Edge 0 is short-circuited. To fix this issue, it needs to be removed from the network.
-- If both edge 2 and 4 would have a current excitation, the current flowing through the edges 2, 3 and 4
-cannot be defined. To fix this issue, one of the excitations needs to be removed.
+
+- Edge 0 is short-circuited. To fix this issue, it needs to be removed from the
+  network.
+- If both edge 2 and 4 would have a current excitation, the current flowing
+  through the edges 2, 3 and 4 cannot be defined. To fix this issue, one of the
+  excitations needs to be removed.
 - Edge 5 is a dead end. It can simply be deleted.
  */
 #[derive(Debug, Clone)]
 pub enum BuildError {
     /**
-    Two (or more) current excitations are defined without a "junction node" (more than two edges) in between.
-    For example, if a node is used by only two edges and both edges have a current excitation, the current going
-    through the edges is not unambiguous (except for the trivial case of both current excitations being equal,
-    however in this case one of them can be omitted anyway).
+    Two (or more) current excitations are defined without a "junction node"
+    (more than two edges) in between. For example, if a node is used by only two
+    edges and both edges have a current excitation, the current going through
+    the edges is not unambiguous (except for the trivial case of both current
+    excitations being equal, however in this case one of them can be omitted
+    anyway).
 
-    Variant contains the indices of the two offending current sources and the input graph.
+    Variant contains the indices of the two offending current sources and the
+    input graph.
      */
     TwoCurrentExcitations {
         /// Index of the first edge.
@@ -55,8 +64,8 @@ pub enum BuildError {
         graph: UnGraph<usize, Type>,
     },
     /**
-    A node is a "dead end" (has only one edge using it). Since the circuit is not closed, no current can go through
-    this edge and it can be omitted.
+    A node is a "dead end" (has only one edge using it). Since the circuit is
+    not closed, no current can go through this edge and it can be omitted.
 
     Variant contains the index of the "dead end" node and the input graph.
      */
@@ -67,7 +76,8 @@ pub enum BuildError {
         graph: UnGraph<usize, Type>,
     },
     /**
-    An edge is short-circuited (source and target node are identical). In this case, the edge can be omitted.
+    An edge is short-circuited (source and target node are identical). In this
+    case, the edge can be omitted.
 
     Variant contains the index of the short-circuited edge and the input graph.
      */
@@ -78,20 +88,24 @@ pub enum BuildError {
         graph: UnGraph<usize, Type>,
     },
     /**
-    Some edges are not connected to other edges, or in other words, the graph represents two or more circuits instead of one.
+    Some edges are not connected to other edges, or in other words, the graph
+    represents two or more circuits instead of one.
      */
     NotAllEdgesConnected,
     /**
-    For each edge, at least one of the possible loops containing it must not have more than one current source.
-    Otherwise, the network cannot be solved for the general case, since some current sources are contradicting.
+    For each edge, at least one of the possible loops containing it must not
+    have more than one current source. Otherwise, the network cannot be solved
+    for the general case, since some current sources are contradicting.
 
-    Example: If 0, 6 and 3 are current sources, the network is overdefined, since there is no possible loop without two current sources.
+    Example: If 0, 6 and 3 are current sources, the network is overdefined,
+    since there is no possible loop without two current sources.
     ```text
      ┌─[1]─┬─[2]─┐
     [0]   [6]   [3]
      └─[5]─┴─[4]─┘
     ```
-    Variant contains the index of one current source edge which must be changed to make the graph valid as well as the input graph.
+    Variant contains the index of one current source edge which must be changed
+    to make the graph valid as well as the input graph.
      */
     OverdefinedByCurrentSources {
         /// Index of the overdefined edge.
@@ -100,16 +114,19 @@ pub enum BuildError {
         graph: UnGraph<usize, Type>,
     },
     /**
-    For each edge, all possible loops containing it must not have only voltage sources.
-    Otherwise, the network cannot be solved for the general case, since some voltage sources are contradicting.
+    For each edge, all possible loops containing it must not have only voltage
+    sources. Otherwise, the network cannot be solved for the general case, since
+    some voltage sources are contradicting.
 
-    Example: If 0 and 1 are voltage sources, the network is overdefined, since the loop 0 -> 1 contains only voltage sources.
+    Example: If 0 and 1 are voltage sources, the network is overdefined, since
+    the loop 0 -> 1 contains only voltage sources.
     ```text
      ┌───┬───┐
     [0] [1] [2]
      └───┴───┘
     ```
-    Variant contains the index of one voltage source edge which must be changed to make the graph valid as well as the input graph.
+    Variant contains the index of one voltage source edge which must be changed
+    to make the graph valid as well as the input graph.
      */
     OverdefinedByVoltageSources {
         /// Index of the overdefined edge.
@@ -168,17 +185,21 @@ impl std::error::Error for BuildError {}
 /**
 An enum representing the different physical quantities within the [`Network`].
 
-These types are not necessarily electrical quantities, but can represent any similar
-physical quantities which follow the physical relationship `voltage = current * resistance`.
+These types are not necessarily electrical quantities, but can represent any
+similar physical quantities which follow the physical relationship
+`voltage = current * resistance`.
 
 Examples:
-- Magnetic domain: Magnetic voltage (voltage), magnetic flux (current), reluctance (resistance)
-- Thermal domain: Temperature difference (voltage), power (current), thermal resistance (resistance)
+
+- Magnetic domain: Magnetic voltage (voltage), magnetic flux (current),
+  reluctance (resistance)
+- Thermal domain: Temperature difference (voltage), power (current), thermal
+  resistance (resistance)
 
 # Features
 
-This enum can be serialized / deserialized via the [serde](https://crates.io/crates/serde)
-crate if the `serde` feature is enabled.
+This enum can be serialized / deserialized via the
+[serde](https://crates.io/crates/serde) crate if the `serde` feature is enabled.
  */
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -207,8 +228,8 @@ An edge where the nodes are defined implicitly via the other edges using them.
 
 The [`EdgeListEdge::edge_type`] field describes whether the edge is a
 resistance, a current or a voltage source. If the edge has an excitation, it is
-always oriented from source to target. The index of each [`EdgeListEdge`] in
-the network equals the index of the represented edge itself.
+always oriented from source to target. The index of each [`EdgeListEdge`] in the
+network equals the index of the represented edge itself.
 
 # Examples
 ```
@@ -255,17 +276,17 @@ assert!(Network::from_edge_list_edges(
 
 # Features
 
-This struct can be serialized / deserialized via the [serde](https://crates.io/crates/serde)
-crate if the `serde` feature is enabled.
+This struct can be serialized / deserialized via the
+[serde](https://crates.io/crates/serde) crate if the `serde` feature is enabled.
  */
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct EdgeListEdge {
-    /// Source node of the edge (defined by the indices of other edges which
-    /// use this node either as a source or as a target).
+    /// Source node of the edge (defined by the indices of other edges which use
+    /// this node either as a source or as a target).
     pub source: Vec<usize>,
-    /// Target node of the edge (defined by the indices of other edges which
-    /// use this node either as a source or as a target).
+    /// Target node of the edge (defined by the indices of other edges which use
+    /// this node either as a source or as a target).
     pub target: Vec<usize>,
     /// Edge type.
     pub edge_type: Type,
@@ -287,8 +308,9 @@ impl EdgeListEdge {
 /**
 An edge where the node indices are specified explictly.
 
-The `edge_type` describes whether the edge is a resistance, a current or a voltage source.
-If the edge has an excitation, it is always oriented from source to target.
+The `edge_type` describes whether the edge is a resistance, a current or a
+voltage source. If the edge has an excitation, it is always oriented from source
+to target.
 
 # Examples
 
@@ -336,8 +358,8 @@ assert!(Network::from_node_edges(
 
 # Features
 
-This struct can be serialized / deserialized via the [serde](https://crates.io/crates/serde)
-crate if the `serde` feature is enabled.
+This struct can be serialized / deserialized via the
+[serde](https://crates.io/crates/serde) crate if the `serde` feature is enabled.
  */
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -366,17 +388,21 @@ impl NodeEdge {
 /**
 A network which is valid for performing mesh and nodal analysis.
 
-This struct represents a network which can be solved via [`MeshAnalysis`](crate::mesh_analysis::MeshAnalysis) and
+This struct represents a network which can be solved via
+[`MeshAnalysis`](crate::mesh_analysis::MeshAnalysis) and
 [`NodalAnalysis`](crate::nodal_analysis::NodalAnalysis). It is essentially a
-[`newtype`](https://doc.rust-lang.org/rust-by-example/generics/new_types.html) wrapper around a
-[`UnGraph<usize, Excitation>`] which forms a valid electrical circuit. Please see [`BuildError`] for
-all the possible ways a graph can fail to represent a valid electrical circuit.
+[`newtype`](https://doc.rust-lang.org/rust-by-example/generics/new_types.html)
+wrapper around a [`UnGraph<usize, Excitation>`] which forms a valid electrical
+circuit. Please see [`BuildError`] for all the possible ways a graph can fail to
+represent a valid electrical circuit.
 
 # Sign conventions
 
-The sign of an edge is oriented from source to target. If the following network has a current source at edge 0
-and resistances everywhere else and all edges are oriented clockwise (e.g source of edge 0 is at edge 3 and
-target of edge 0 is at edge 1), an input of -5 at the current source results in an edge current of -5 over all edges.
+The sign of an edge is oriented from source to target. If the following network
+has a current source at edge 0 and resistances everywhere else and all edges are
+oriented clockwise (e.g source of edge 0 is at edge 3 and target of edge 0 is at
+edge 1), an input of -5 at the current source results in an edge current of -5
+over all edges.
 ```text
      ┌──[1]──┐
   |  │       │
@@ -385,12 +411,14 @@ target of edge 0 is at edge 1), an input of -5 at the current source results in 
      └──[3]──┘
 ```
 
-Likewise, if edge 2 is "flipped" (source at edge 3, target at edge 1), its edge current would be +5.
+Likewise, if edge 2 is "flipped" (source at edge 3, target at edge 1), its edge
+current would be +5.
 
-If edge 0 is a voltage source with value +3 instead (i.e high potential at the source, low potential at the target)
-and all resistances have the value 1 (resistances must always be positive),
-the current going through all edges would be -1 (since the voltage drop must be -1 over all resistances so the entire
-loop adds up to a voltage of 0).
+If edge 0 is a voltage source with value +3 instead (i.e high potential at the
+source, low potential at the target) and all resistances have the value 1
+(resistances must always be positive), the current going through all edges would
+be -1 (since the voltage drop must be -1 over all resistances so the entire loop
+adds up to a voltage of 0).
 ```text
      ┌──[1]──┐
   ^  │       │
@@ -402,6 +430,7 @@ loop adds up to a voltage of 0).
 # Constructing a [`Network`]
 
 The following constructor methods are available:
+
 - [`Network::new`] (using a graph)
 - [`Network::from_node_edges`] (using a slice of [`NodeEdge`])
 - [`Network::from_edge_list_edges`] (using a slice of [`EdgeListEdge`])
@@ -411,7 +440,9 @@ Please see the docstrings of the methods for examples.
 # Serialization and deserialization
 
 Serialization and deserialization requires that the `serde` feature is enabled.
-This struct serializes into a `Vec<NodeEdge>` and can be (fallible) deserialized from the following types:
+This struct serializes into a `Vec<NodeEdge>` and can be (fallible) deserialized
+from the following types:
+
 - `Vec<NodeEdge>`
 - `Vec<EdgeListEdge>`
 - `UnGraph<usize, Type>`
@@ -460,8 +491,9 @@ impl<'de> Deserialize<'de> for Network {
 
 impl Network {
     /**
-    A graph is a valid network if it fulfills the conditions outlined in the docstring of [`Network`].
-    The edge weights define whether the edge is a resistance, a current source or a voltage source.
+    A graph is a valid network if it fulfills the conditions outlined in the
+    docstring of [`Network`]. The edge weights define whether the edge is a
+    resistance, a current source or a voltage source.
      */
     pub fn new(graph: UnGraph<usize, Type>) -> Result<Self, BuildError> {
         // Condition 1)
@@ -568,8 +600,8 @@ impl Network {
     }
 
     /**
-    Creates a new instance of `Self` from a slice of [`NodeEdge`].
-    See the docstring of [`NodeEdge`] for an example.
+    Creates a new instance of `Self` from a slice of [`NodeEdge`]. See the
+    docstring of [`NodeEdge`] for an example.
      */
     pub fn from_node_edges(edges: &[NodeEdge]) -> Result<Self, BuildError> {
         // Find the largest node index specified in one of the `NodeEdge`s
@@ -675,14 +707,19 @@ impl Network {
     }
 
     /**
-    Accesses the [`UnGraph`](https://docs.rs/petgraph/0.8.3/petgraph/graph/type.UnGraph.html) representation of the network.
+    Accesses the
+    [`UnGraph`](https://docs.rs/petgraph/0.8.3/petgraph/graph/type.UnGraph.html)
+    representation of the network.
 
-    The network analysis structs [`MeshAnalysis`](crate::mesh_analysis::MeshAnalysis) and
-    [`NodalAnalysis`](crate::nodal_analysis::NodalAnalysis) use [`petgraph`](https://crates.io/crates/petgraph)s
-    [`UnGraph`] when they are created from a [`Network`] instance. This method allows accessing
-    the graph directly. Please be aware that [`Network`] holds more information than just the graph
-    (i.e. the edge source type information) and can therefore not be losslessly represented by a [`UnGraph`]
-    (otherwise, the need for this type would not exist in the first place).
+    The network analysis structs
+    [`MeshAnalysis`](crate::mesh_analysis::MeshAnalysis) and
+    [`NodalAnalysis`](crate::nodal_analysis::NodalAnalysis) use
+    [`petgraph`](https://crates.io/crates/petgraph)s [`UnGraph`] when they are
+    created from a [`Network`] instance. This method allows accessing the graph
+    directly. Please be aware that [`Network`] holds more information than just
+    the graph (i.e. the edge source type information) and can therefore not be
+    losslessly represented by a [`UnGraph`] (otherwise, the need for this type
+    would not exist in the first place).
 
     # Examples
     ```
@@ -710,7 +747,8 @@ impl Network {
     }
 
     /**
-    Returns the number of voltage sources by counting all edges where `edge.edge_type == Type::Voltage`.
+    Returns the number of voltage sources by counting all edges where
+    `edge.edge_type == Type::Voltage`.
 
     # Examples
     ```
@@ -736,7 +774,8 @@ impl Network {
     }
 
     /**
-    Returns the number of current sources by counting all edges where `edge.edge_type == Type::Current`.
+    Returns the number of current sources by counting all edges where
+    `edge.edge_type == Type::Current`.
 
     # Examples
     ```

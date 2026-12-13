@@ -76,6 +76,6 @@ fn test_two_voltage_sources() {
         voltage_sum_check(&solution);
     }
 
-    inner::<MeshAnalysis>(31);
-    inner::<NodalAnalysis>(26);
+    inner::<MeshAnalysis>(4);
+    inner::<NodalAnalysis>(4);
 }

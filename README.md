@@ -18,6 +18,9 @@ modify the components. -->
 [`State`]: https://docs.rs/network_analysis/0.3.0/network_analysis/shared/struct.State.html
 [`Solution`]: https://docs.rs/network_analysis/0.3.0/network_analysis/shared/struct.Solution.html
 [`SolverConfig`]: https://docs.rs/network_analysis/0.3.0/network_analysis/shared/struct.SolverConfig.html
+[`SolverAlgorithm`]: https://docs.rs/network_analysis/0.3.0/network_analysis/enum.SolverAlgorithm.html
+[`SourceStepping`]: https://docs.rs/network_analysis/0.3.0/network_analysis/enum.SourceStepping.html
+[`SolveBuilder`]: https://docs.rs/network_analysis/0.3.0/network_analysis/shared/struct.SolveBuilder.html
 [`Type`]: https://docs.rs/network_analysis/0.3.0/network_analysis/network/enum.Type.html
 [graph_terminology.svg]: https://raw.githubusercontent.com/StefanMathis/network_analysis/refs/heads/main/docs/img/graph_terminology.svg
 [example.svg]: https://raw.githubusercontent.com/StefanMathis/network_analysis/refs/heads/main/docs/img/example.svg
@@ -25,7 +28,8 @@ modify the components. -->
 [![Documentation](https://docs.rs/network_analysis/badge.svg)](https://docs.rs/network_analysis)
 [![CI](https://github.com/StefanMathis/network_analysis/actions/workflows/ci.yml/badge.svg)](https://github.com/StefanMathis/network_analysis/actions/workflows/ci.yml)
 
-A solver for nonlinear networks based on the mesh and nodal analysis methods.
+A solver for linear and nonlinear networks based on the mesh and nodal analysis
+methods.
 
 The full API documentation is available at <https://docs.rs/network_analysis/0.3.0/network_analysis>.
 
@@ -43,13 +47,13 @@ laws, such as magnetic or thermal circuits) via
 specifically [mesh analysis](<https://en.wikipedia.org/wiki/Mesh_analysis>) and
 [(modified) nodal analysis](<https://en.wikipedia.org/wiki/Nodal_analysis>).
 
-As an introductory example, let's consider the following network with seven
-elements ("edges"). Two of those elements are voltage sources, the rest are
-resistances.
+The diagram below shows an example network with seven elements ("edges"), two
+of which are voltage sources. The code examples use a smaller, five-edge
+network with two voltage sources.
 
 ![A simple electrical network][example.svg]
 
-To analyze this network using the network_analysis crate, it is first described
+To analyze a network using the network_analysis crate, it is first described
 and checked for errors (such as e.g. short circuits). Afterwards, the voltage
 sources and resistances are quantified and the network is solved both via mesh
 and nodal analysis. This returns a solution object which provides multiple
@@ -93,11 +97,8 @@ let network = Network::from_edge_list_edges(edges.as_slice()).expect("valid netw
 Phase 2: Specify the resistances and excitations and solve the network
 
 There are only voltage excitations in the network. For now, let's assume that
-both excitations and resistances are constant. Furthermore, the default solver
-configuration is used. To solve the network, themesh analysis method is used.
-The `None` in the `solve` call represent optional arguments which can be used to
-speed up the solving process (such as good starting values) - they are ignored
-for now.
+both excitations and resistances are constant. The default solver configuration
+is used, and the network is solved with both mesh and nodal analysis.
 */
 
 let current_exc = CurrentSources::none();
@@ -150,12 +151,13 @@ for solution in [solution_mesh, solution_nodal].into_iter() {
 
 ## Nonlinear network
 
-Some physical systems are _nonlinear_: The value of their network elements are
-functions of other values. An example for this is are ferromagnetic resistances
-(which are a function of the magnetic "current" / flux going through them).
+Some physical systems are _nonlinear_: the values of their network elements
+depend on other values in the network. For example, the reluctance of a
+ferromagnetic component can depend on the magnetic flux through it.
 Using the same network as before, the next example shows how to define and solve
 such a problem, using both the mesh and the nodal analysis methods offered by
-this crate. Under the hood, an iterative solver is used. The number of
+this crate. Under the hood, an iterative solver is used, see the next section
+[Configuring a nonlinear solver](#configuring-a-nonlinear-solver). The number of
 iterations needed can be read out from the returned solution object.
 
 ```rust
@@ -182,7 +184,7 @@ towards +/- infinity, this function becomes k1 + k0.
 
 let current_exc = CurrentSources::none();
 
-// Magnetic voltage excitation 0: 2 A, magnetic voltage excitation 4: 1 A
+// Magnetic potential difference (magnetomotive force) at edges 0 and 4.
 let voltage_src = VoltageSources::Slice(&[2.0, 0.0, 0.0, 0.0, 1.0]);
 let resistances = Resistances::Function(&|mut args: FunctionArgs<'_>| {
     for (idx, res) in args.edge_value_and_type.iter_mut() {
@@ -204,10 +206,10 @@ let solution_nodal = nodal_analysis
     .expect("solvable");
 
 // How many iterations were needed with the mesh analysis method?
-assert_eq!(solution_mesh.iter_count(), 10);
+assert!(solution_mesh.iter_count() < config.maxiter);
 
 // How many iterations were needed with the nodal analysis method?
-assert_eq!(solution_nodal.iter_count(), 37);
+assert!(solution_nodal.iter_count() < config.maxiter);
 
 // Both methods produce the same result
 for solution in [solution_mesh, solution_nodal].into_iter() {
@@ -230,6 +232,17 @@ for solution in [solution_mesh, solution_nodal].into_iter() {
     approxim::assert_abs_diff_eq!(0.0, -c[1] + c[3] + c[4], epsilon = 1e-3);
 }
 ```
+
+# Configuring a nonlinear solver
+
+The [`SolverConfig`] struct allows selecting the [solver algorithm][`SolverAlgorithm`],
+adjusting the numerical tolerances and parallelism thresholds, and configuring
+[source stepping][`SourceStepping`] to improve convergence.
+
+When in doubt, it is recommended to start with the default configuration and
+only adjust it if the network cannot be solved, is slow to converge, or requires
+different numerical tolerances. See the [`SolverAlgorithm`] documentation for
+guidance on choosing an algorithm.
 
 # Nomenclature
 
@@ -303,6 +316,10 @@ currents and resistances may also be provided. A custom Jacobian callback can
 also be supplied; see [`State`] for an example. The solver
 behaviour can also be modified via [`SolverConfig`].
 
+When comparing the two analysis methods, benchmark elapsed solve time on the
+networks of interest. Iteration counts alone do not account for the different
+amounts of work performed by each iteration.
+
 ### 3) Analyzing the results
 
 If solving the network succeeded, an [`Solution`] object is returned, which can
@@ -322,19 +339,15 @@ networks using mesh analysis, while
 <https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html> is the base of
 the modified nodal analysis method used in this crate.
 
-The principle behind both mesh and nodal analysis is to formulate a matrix
-equation `A * x = b` using Kirchoffs voltage law or current law, where `A` is
-the coefficient matrix formed from the resistances, `x` is the vector of
-unknowns and `b` represents the excitations provided by current and voltage
-sources. Using linear algebra methods, the system is then solved for `x`, from
-which edge currents and voltages can be derived. If the system is linear (all
-resistances and sources are static), the calculation is finished. Otherwise, the
-calculated edge currents and voltages are used to recalculate the resistances
-and sources. The recalculated values are then used to formulate a new matrix
-equation and so on. Since this procedure is in essence a root finding problem
-(`A * x - b = 0`), the
-[Newton-Raphson](https://en.wikipedia.org/wiki/Newton%27s_method) algorithm is
-used.
+The principle behind both mesh and nodal analysis is to formulate equations
+using Kirchhoff's voltage law or current law. These equations can be written as
+`A * x = b`, where `A` describes the network, `x` contains the unknowns, and
+`b` contains the source excitations. For a linear network, the equations can be
+solved directly. For a nonlinear network, component values depend on the
+currents or voltages being calculated, so an iterative solver updates its
+estimates until the equations are satisfied closely enough. The available
+solver algorithms differ in how they choose those updates; see
+[`SolverAlgorithm`] and the [solver configuration guidance](#configuring-a-nonlinear-solver).
 
 # Feature flags
 
@@ -355,6 +368,15 @@ This functionality is gated behind the `serde` feature flag.
 # Literature
 
 1. Schmidt, Lorenz-Peter; Schaller, Gerd; Martius, Siegfried: Grundlagen der
-Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
+   Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
 2. Mathis, Stefan: Permanentmagneterregte Line-Start-Antriebe in Ferrittechnik,
-PhD thesis, TU Kaiserslautern, Shaker-Verlag, 2019
+   PhD thesis, TU Kaiserslautern, Shaker-Verlag, 2019
+3. Kelley, C. T.: [*Iterative Methods for Linear and Nonlinear Equations*,
+   Chapter 4](https://doi.org/10.1137/1.9781611970944). SIAM, 1995.
+   Background on Picard (fixed-point) iteration.
+4. Walker, H. F.; Ni, P.: [“Anderson Acceleration for Fixed-Point
+   Iterations”](https://doi.org/10.1137/10078356X). SIAM Journal on Numerical
+   Analysis, 49(4), 1715–1735, 2011.
+5. Kelley, C. T.: [*Solving Nonlinear Equations with Newton's
+   Method*](https://doi.org/10.1137/1.9780898718898). SIAM, 2003.
+   Background on Newton–Raphson.

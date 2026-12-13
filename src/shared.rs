@@ -7,16 +7,18 @@ This module contains the following elements:
   [`MeshAnalysis`](crate::MeshAnalysis) and
   [`NodalAnalysis`](crate::NodalAnalysis) which specifies a common interface for
   both construction and solving as well as the corresponding [`SolveError`].
-- [`SolverConfig`], a struct which defines the solver parameters for the
-  underlying Newton-Raphson algorithm.
+- [`SolverConfig`], a struct which configures the nonlinear solver, its
+  convergence tolerances, and optional source stepping.
 - [`EdgeValueInputs`], an enum defining either constant or variable resistances,
   edge current / voltage sources as well as three aliases [`Resistances`],
   [`CurrentSources`] and [`VoltageSources`].
 */
 
+use crate::SourceStepping;
 use crate::matrix::Matrix;
+use crate::solver::IterationContext;
 use crate::{MatrixView, MatrixViewMut};
-use crate::{Type, finite_diff::central_jacobian, network::Network};
+use crate::{SolverAlgorithm, Type, network::Network};
 use rayon::prelude::*;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -36,11 +38,9 @@ pub enum SolveError {
     */
     MaxIterReached(usize),
     /**
-    The Jacobian has become singular. This can e.g. happen due to variable
-    resistances / inductances becoming (almost) zero. Make sure the provided
-    [`EdgeValueInputs`] does return reasonable values for all inputs (e.g. by
-    clamping) and that the custom Jacobian function (if one is given) only
-    returns finite, non-nan entries for the Jacobian.
+    The coefficient matrix or Jacobian cannot be solved, for example because
+    the network lacks an independent equation. Check its topology and any
+    custom Jacobian for linear dependence.
      */
     SingularJacobian,
     /**
@@ -97,6 +97,14 @@ pub enum SolveError {
         /// Type of the mismatched edge.
         edge_type_check: Type,
     },
+    /// A custom Jacobian was supplied for an algorithm that does not use one.
+    CustomJacobianUnsupported,
+    /// Newton's backtracking could not find a sufficiently improving step.
+    LineSearchFailed,
+    /// A numerical solver setting is outside its supported range.
+    InvalidSolverConfig,
+    /// A network callback produced a non-finite value.
+    NonFiniteEvaluation,
 }
 
 impl std::fmt::Display for SolveError {
@@ -107,7 +115,7 @@ impl std::fmt::Display for SolveError {
                                                 "defined maximum number of iterations {count} reached without converging. Try to reduce the convergence
                 criteria or to increase the maximum number of iterations (see `SolverConfig`)."
                                             ),
-            SolveError::SingularJacobian => write!(f, "resulting jacobian is singular (has nan-entries). Check the resistance calculation functions."),
+            SolveError::SingularJacobian => write!(f, "coefficient matrix or Jacobian could not be solved; check network topology and callbacks"),
             SolveError::SliceWrongLength { slice_type, slice_length, edge_count } => {
                         let slice_type_stringified = match slice_type {
                             Type::Voltage => "voltage excitation",
@@ -128,6 +136,15 @@ impl std::fmt::Display for SolveError {
                                         f, "detected negative resistance value {val} at index {idx}."),
             SolveError::NonzeroForMismatchedEdgeType { val, idx, edge_type_at_idx, edge_type_check } => write!(
                                         f, "nonzero value {val} at index {idx} not allowed (expected edge type {edge_type_check}, found {edge_type_at_idx})."),
+            SolveError::CustomJacobianUnsupported => write!(
+                f,
+                "a custom Jacobian is only supported by the Newton-Raphson algorithm"
+            ),
+            SolveError::LineSearchFailed => write!(f, "line search failed to reduce the residual"),
+            SolveError::InvalidSolverConfig => write!(f, "invalid solver configuration"),
+            SolveError::NonFiniteEvaluation => {
+                write!(f, "network evaluation produced a non-finite value")
+            }
         }
     }
 }
@@ -206,7 +223,11 @@ impl<'a> Solution<'a> {
     }
 
     /**
-    Returns the number of iterations used during solving.
+    Returns the number of nonlinear corrections in the successful solve.
+
+    When source stepping is used, this is the sum across successful
+    continuation stages. Failed attempts are excluded. A directly solved
+    constant network returns zero.
      */
     pub fn iter_count(&self) -> usize {
         self.iter_count
@@ -240,7 +261,7 @@ impl<'a> EdgeValueAndType<'a> {
     corresponding edge index. This index is always within bounds of `values` and
     `edge_types`.
 
-    # Example
+    # Examples
 
     The following entries are the solutions of a network, where the second edge
     is a voltage source, all other edges are resistances. The iterator makes
@@ -328,7 +349,7 @@ impl<'a> EdgeValueAndTypeMut<'a> {
     current or voltage) and the corresponding edge index. This index is always
     within bounds of `values` and `edge_types`.
 
-    # Example
+    # Examples
 
     All resistances of a network are dependent on the current going through them
     (formula `r = 1 + current^2`). Using [`EdgeValueAndTypeMut`], this can be
@@ -444,8 +465,9 @@ pub trait NetworkAnalysis: Sized {
     [mesh](https://en.wikipedia.org/wiki/Mesh_analysis) or
     [nodal](https://en.wikipedia.org/wiki/Nodal_analysis) methods. Such a system
     can be solved directly if `A` and `b` (resistances and excitations) are
-    constant. If they aren't, the system is solved iteratively with the
-    [Newton-Raphson](https://en.wikipedia.org/wiki/Newton%27s_method) algorithm.
+    constant. Otherwise, the solver uses the algorithm selected by
+    [`SolverConfig::algorithm`]. The default is Newton–Raphson with backtracking
+    and source stepping on failure. See [`SolverAlgorithm`] for alternatives.
 
     This method expects the following mandatory information:
 
@@ -458,28 +480,30 @@ pub trait NetworkAnalysis: Sized {
     and [`with_custom_jacobian`](SolveBuilder::with_custom_jacobian). The
     builder borrows this analysis mutably until solving is complete.
 
-    - `initial_edge_resistances`: If provided, these values will be used for the
-      initial guess of the edge resistances (in further iterations, the
-      Newton-Raphson algorithm calculates the edge resistances). If not
-      provided, the initial guess is 1 for all edges. Providing a reasonable
-      guess here (e.g. stemming from further knowledge of the system) can reduce
-      the number of iterations and therefore speed up the solution process. The
-      argument has no influence if the system can be solved directly.
-    - `initial_edge_currents`: If provided, these values will be used for the
-      initial guess of the edge currents (in further iterations, the
-      Newton-Raphson algorithm calculates the edge currents). If not provided,
-      the initial guess is 0 for all edges. See bullet point
-      `initial_edge_resistances` for further information.
-    - `jacobian`: Optional callback receiving a mutable Jacobian view and
-      immutable [`State`]. See the documentation of [`State`] for an example.
+    Callback functions may be called repeatedly at trial states, including
+    states later rejected by line search or source stepping. They should
+    calculate outputs solely from the supplied arguments; a history-dependent
+    material law needs its own explicit state model rather than relying on
+    callback invocation order.
 
-    Lastly, the Newton-Raphson algorithm requires some configuration parameters:
+    - `initial_edge_resistances`: For function-based resistances, these values
+      initialize the first linearized system. Otherwise the resistance callback
+      is evaluated using the initial edge currents. Constant resistances are
+      always taken from `resistances`.
+    - `initial_edge_currents`: Initial values passed to resistance and
+      excitation callbacks before the first linearized solve. Defaults to zero
+      for every edge. These are guesses, not prescribed currents.
+    - `jacobian`: Optional callback receiving a mutable Jacobian view and
+      immutable [`State`]. Only Newton–Raphson uses a Jacobian; supplying one
+      with Picard or Anderson returns an error. See [`State`] for an example.
+
+    The solver also requires its numerical configuration:
 
     - `config`: See [`SolverConfig`]. This struct provides reasonable defaults
       via its [`Default`] implementation.
 
-    The ordinary call uses the solver's default initial values and a
-    finite-difference Jacobian:
+    The ordinary call uses default initial values and, with the default
+    algorithm, a finite-difference Jacobian:
 
     ```
     # use network_analysis::*;
@@ -562,7 +586,7 @@ pub trait NetworkAnalysis: Sized {
          .expect("can be solved");
 
     // How many iterations were needed?
-    assert_eq!(solution_mesh.iter_count(), 2);
+    assert!(solution_mesh.iter_count() < config.maxiter);
 
     let mut nodal_analysis = NodalAnalysis::new(&network);
      let solution_nodal = nodal_analysis
@@ -570,7 +594,7 @@ pub trait NetworkAnalysis: Sized {
          .expect("can be solved");
 
     // How many iterations were needed?
-    assert_eq!(solution_nodal.iter_count(), 10);
+    assert!(solution_nodal.iter_count() < config.maxiter);
 
     for solution in [solution_mesh, solution_nodal].into_iter() {
         // Check the resistances
@@ -640,6 +664,9 @@ pub trait NetworkAnalysis: Sized {
     Returns a [`SolveBuilder`] that also accepts initial edge values before
     [`solve`](SolveBuilder::solve) is called. See [`State`] for the callback
     contract and [`NetworkAnalysis::solve`] for the remaining inputs.
+
+    This method only has an effect if the selected [`SolverAlgorithm`] of the
+    [`SolverConfig`] uses an Jacobian (like [`SolverAlgorithm::NewtonRaphson`]).
      */
     fn with_custom_jacobian<'a>(
         &'a mut self,
@@ -693,7 +720,7 @@ optional inputs can be configured independently, which keeps the common call to
 [`NetworkAnalysis::solve`] free of positional `None` arguments. The builder
 introduces neither allocation nor persistent solver state.
 
-# Example
+# Examples
 
 ```
 # use network_analysis::*;
@@ -727,13 +754,13 @@ pub struct SolveBuilder<'a, N: NetworkAnalysis> {
 
 impl<'a, N: NetworkAnalysis> SolveBuilder<'a, N> {
     /**
-    Configures the initial values for the Newton-Raphson iteration.
+    Configures initial edge values for an iterative solve.
 
     `initial_edge_resistances` and `initial_edge_currents` must each contain one
     value per edge. See [`NetworkAnalysis::solve`] for how the values are used
     and which defaults apply when they are not configured.
 
-    # Example
+    # Examples
 
     ```
     # use network_analysis::*;
@@ -770,7 +797,10 @@ impl<'a, N: NetworkAnalysis> SolveBuilder<'a, N> {
     [`State`]. It must overwrite every entry it relies on; see [`State`] for the
     output-buffer contract and an example callback.
 
-    # Example
+    This method only has an effect if the selected [`SolverAlgorithm`] of the
+    [`SolverConfig`] uses an Jacobian (like [`SolverAlgorithm::NewtonRaphson`]).
+
+    # Examples
 
     ```ignore
     analysis
@@ -795,7 +825,7 @@ impl<'a, N: NetworkAnalysis> SolveBuilder<'a, N> {
     [`NetworkAnalysis::solve`], so the mandatory arguments keep the same meaning
     there.
 
-    # Example
+    # Examples
 
     ```ignore
     let solution = analysis
@@ -830,11 +860,17 @@ The implementation relies on various private structs (to which the trait needs
 to provide accessors). To avoid making all these structs public and to minimize
 the interface of [`NetworkAnalysis`], this approach was chosen.
  */
-pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
+pub(crate) trait NetworkAnalysisPriv: Sized {
+    /// Formulation represented by this implementation.
+    fn method(&self) -> AnalysisMethod;
+
     /**
     Calculates the edge currents and voltages from the network solution.
     */
     fn calculate_edge_currents_and_voltages(&mut self, threshold: usize);
+
+    /// Refresh edge voltages after changing current-dependent resistances.
+    fn refresh_after_resistances(&mut self, _threshold: usize) {}
 
     /// Number of leading system equations expressed in amperes.
     fn current_equation_count(&self) -> usize;
@@ -854,7 +890,134 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
         &mut Buffer,
     );
 
+    /// Mutable access to the working buffers.
+    fn buffer_mut(&mut self) -> &mut Buffer {
+        self.split_mut().6
+    }
+
+    /// Copy the current coefficient matrix into the Jacobian workspace.
+    fn copy_coefficient_matrix_to_jacobian(&mut self) {
+        let (_, coefficient_matrix, _, _, _, _, buf) = self.split_mut();
+        buf.jac
+            .as_mut_slice()
+            .copy_from_slice(coefficient_matrix.coefficient_matrix().as_slice());
+    }
+
+    /// Build the [`State`] snapshot and invoke a custom Jacobian callback.
+    fn invoke_custom_jacobian(
+        &mut self,
+        jacobian: &mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + '_),
+    ) {
+        let method = self.method();
+        let (
+            network_excitation,
+            coefficient_matrix,
+            edge_to_system,
+            unknowns_to_edges,
+            resistance_coupling,
+            edge_types,
+            buf,
+        ) = self.split_mut();
+        let coefficient_matrix = coefficient_matrix.coefficient_matrix();
+        let jacobian_rows = buf.jac.nrows();
+        let jacobian_columns = buf.jac.ncols();
+        jacobian(
+            MatrixViewMut::new(buf.jac.as_mut_slice(), jacobian_rows, jacobian_columns),
+            State {
+                method,
+                coefficient_matrix: coefficient_matrix.as_slice(),
+                coefficient_matrix_shape: (coefficient_matrix.nrows(), coefficient_matrix.ncols()),
+                unknowns: buf.x.as_slice(),
+                excitation: network_excitation.network(),
+                edge_to_system: edge_to_system.as_slice(),
+                edge_to_system_shape: (edge_to_system.nrows(), edge_to_system.ncols()),
+                unknowns_to_edges: unknowns_to_edges.as_slice(),
+                unknowns_to_edges_shape: (unknowns_to_edges.nrows(), unknowns_to_edges.ncols()),
+                resistance_coupling,
+                edge_types,
+                edge_resistances: buf.edge_resistances.as_slice(),
+                edge_resistances_prev: buf.edge_resistances_prev.as_slice(),
+                edge_currents: buf.edge_currents.as_slice(),
+                edge_currents_prev: buf.edge_currents_prev.as_slice(),
+                edge_voltages: buf.edge_voltages.as_slice(),
+                edge_voltages_prev: buf.edge_voltages_prev.as_slice(),
+            },
+        );
+    }
+
     fn prepare_coefficient_values(edge_types: &[Type], resistances: &[f64], output: &mut [f64]);
+
+    fn validate_resistances(edge_types: &[Type], resistances: &[f64]) -> Result<(), SolveError> {
+        for (index, (kind, &value)) in edge_types.iter().zip(resistances).enumerate() {
+            if *kind == Type::Resistance {
+                if !value.is_finite() {
+                    return Err(SolveError::NonFiniteEvaluation);
+                }
+                if value <= 0.0 {
+                    return Err(SolveError::NonPositiveResistance {
+                        val: value,
+                        idx: index,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Evaluate the full nonlinear system at the current unknown vector.
+    fn evaluate(
+        &mut self,
+        resistances: &Resistances,
+        current_src: &CurrentSources,
+        voltage_src: &VoltageSources,
+        config: &SolverConfig,
+    ) -> Result<(), SolveError> {
+        self.calculate_edge_currents_and_voltages(config.parallelism.matrix_vector_product);
+        {
+            let (_, coefficients, _, _, _, edge_types, buf) = self.split_mut();
+            if !resistances.is_const() {
+                resistances.calculate(FunctionArgs {
+                    edge_value_and_type: EdgeValueAndTypeMut {
+                        values: &mut buf.edge_resistances,
+                        edge_types,
+                        value_type: Type::Resistance,
+                    },
+                    edge_voltages: &buf.edge_voltages,
+                    edge_currents: &buf.edge_currents,
+                });
+                Self::validate_resistances(edge_types, &buf.edge_resistances)?;
+                Self::prepare_coefficient_values(
+                    edge_types,
+                    &buf.edge_resistances,
+                    &mut buf.coefficient_values,
+                );
+                coefficients.calculate(&buf.coefficient_values, config.parallelism);
+            }
+        }
+        self.refresh_after_resistances(config.parallelism.matrix_vector_product);
+        let (excitation, coefficients, _, _, _, edge_types, buf) = self.split_mut();
+        excitation.calculate(
+            &buf.edge_currents,
+            &buf.edge_voltages,
+            current_src,
+            voltage_src,
+            edge_types,
+            config.parallelism.matrix_vector_product,
+        );
+        if !excitation.network().iter().all(|value| value.is_finite()) {
+            return Err(SolveError::NonFiniteEvaluation);
+        }
+        crate::linalg::gemv(
+            &mut buf.f_x,
+            coefficients.coefficient_matrix(),
+            &buf.x,
+            config.parallelism.matrix_vector_product,
+        );
+        for (residual, value) in buf.f_x.iter_mut().zip(excitation.network()) {
+            *residual -= value;
+        }
+        Ok(())
+    }
 
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::type_complexity)]
@@ -868,7 +1031,123 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
         mut jacobian: Option<&mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError> {
-        let current_equation_count = self.current_equation_count();
+        config.validate()?;
+        let first = if matches!(config.source_stepping, SourceStepping::Always(_)) {
+            Err(SolveError::MaxIterReached(config.maxiter))
+        } else {
+            self.solve_stage(
+                resistances,
+                current_src,
+                voltage_src,
+                initial_edge_resistances,
+                initial_edge_currents,
+                None,
+                jacobian.as_deref_mut(),
+                1.0,
+                config,
+            )
+        };
+        let iterations = match (&config.source_stepping, first) {
+            (_, Ok(count)) => count,
+            (
+                SourceStepping::OnFailure(stepping) | SourceStepping::Always(stepping),
+                Err(
+                    SolveError::MaxIterReached(_)
+                    | SolveError::SingularJacobian
+                    | SolveError::LineSearchFailed,
+                ),
+            ) => {
+                let mut scale = 0.0;
+                let mut step = stepping.initial_step;
+                let mut retries = 0;
+                let mut accepted_currents = initial_edge_currents.map(<[f64]>::to_vec);
+                let mut accepted_resistances = initial_edge_resistances.map(<[f64]>::to_vec);
+                let mut accepted_unknowns: Option<Vec<f64>> = None;
+                let mut total = 0;
+                loop {
+                    let target = (scale + step).min(1.0);
+                    match self.solve_stage(
+                        resistances,
+                        current_src,
+                        voltage_src,
+                        accepted_resistances.as_deref(),
+                        accepted_currents.as_deref(),
+                        accepted_unknowns.as_deref(),
+                        jacobian.as_deref_mut(),
+                        target,
+                        config,
+                    ) {
+                        Ok(count) => {
+                            total += count;
+                            if target >= 1.0 {
+                                break total;
+                            }
+                            let (_, _, _, _, _, _, buf) = self.split_mut();
+                            accepted_currents = Some(buf.edge_currents.clone());
+                            accepted_resistances = Some(buf.edge_resistances.clone());
+                            accepted_unknowns = Some(buf.x.clone());
+                            scale = target;
+                            retries = 0;
+                            step = (step * stepping.growth_factor).min(1.0 - scale);
+                        }
+                        Err(error) => {
+                            if !matches!(
+                                error,
+                                SolveError::MaxIterReached(_)
+                                    | SolveError::SingularJacobian
+                                    | SolveError::LineSearchFailed
+                            ) {
+                                return Err(error);
+                            }
+                            retries += 1;
+                            step *= stepping.reduction_factor;
+                            if retries > stepping.max_retries || step < stepping.minimum_step {
+                                if jacobian.is_none()
+                                    && let Some(algorithm) = config.algorithm.fallback_algorithm()
+                                {
+                                    // A non-smooth characteristic can defeat
+                                    // numerical Newton despite continuation.
+                                    // Picard provides a derivative-free last
+                                    // attempt at full excitation.
+                                    let mut fallback = config.clone();
+                                    fallback.algorithm = algorithm;
+                                    break self.solve_stage(
+                                        resistances,
+                                        current_src,
+                                        voltage_src,
+                                        initial_edge_resistances,
+                                        initial_edge_currents,
+                                        None,
+                                        None,
+                                        1.0,
+                                        &fallback,
+                                    )?;
+                                }
+                                return Err(error);
+                            }
+                        }
+                    }
+                }
+            }
+            (_, Err(error)) => return Err(error),
+        };
+        let (_, _, _, _, _, edge_types, buf) = self.split_mut();
+        Ok(Solution::new(buf, edge_types, iterations))
+    }
+
+    /// Prepare one solution stage at the requested source scale.
+    #[allow(clippy::too_many_arguments)]
+    fn initialize_stage(
+        &mut self,
+        resistances: &Resistances,
+        current_src: &CurrentSources,
+        voltage_src: &VoltageSources,
+        initial_edge_resistances: Option<&[f64]>,
+        initial_edge_currents: Option<&[f64]>,
+        initial_unknowns: Option<&[f64]>,
+        source_scale: f64,
+        config: &SolverConfig,
+    ) -> Result<(), SolveError> {
         // Limit scope of split_mut borrows.
         {
             let (network_excitation, _, _, _, _, edge_types, buf) = self.split_mut();
@@ -880,10 +1159,12 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
 
             // Reset the cached excitation and unknown buffers
             buf.x.iter_mut().for_each(|val| *val = 0.0);
+            buf.edge_voltages.fill(0.0);
             network_excitation.init_solve(
-                &current_src,
-                &voltage_src,
+                current_src,
+                voltage_src,
                 edge_types,
+                source_scale,
                 config.parallelism.matrix_vector_product,
             );
 
@@ -905,8 +1186,6 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
             }
         }
 
-        self.calculate_edge_currents_and_voltages(config.parallelism.matrix_vector_product);
-
         // Limit scope of split_mut borrows.
         {
             let (network_excitation, coefficient_matrix, _, _, _, edge_types, buf) =
@@ -917,17 +1196,19 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
             // PhD thesis, TU Kaiserslautern, Shaker-Verlag, 2019
             // "Anlaufrechnung"
             // Block 1: Initial coefficient matrix and excitation vector
-            if resistances.is_const()
+            if let Some(slice) = initial_edge_resistances
+                && slice.len() != edge_types.len()
+            {
+                return Err(SolveError::SliceWrongLength {
+                    slice_length: slice.len(),
+                    edge_count: edge_types.len(),
+                    slice_type: Type::Resistance,
+                });
+            }
+            if !resistances.is_const()
                 && let Some(slice) = initial_edge_resistances
             {
-                if slice.len() != edge_types.len() {
-                    return Err(SolveError::SliceWrongLength {
-                        slice_length: slice.len(),
-                        edge_count: edge_types.len(),
-                        slice_type: Type::Resistance,
-                    });
-                }
-                buf.edge_resistances.as_mut_slice().copy_from_slice(slice);
+                buf.edge_resistances.copy_from_slice(slice);
             } else {
                 resistances.calculate(FunctionArgs {
                     edge_value_and_type: EdgeValueAndTypeMut {
@@ -939,6 +1220,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                     edge_currents: buf.edge_currents.as_slice(),
                 });
             }
+            Self::validate_resistances(edge_types, &buf.edge_resistances)?;
 
             Self::prepare_coefficient_values(
                 edge_types,
@@ -950,23 +1232,38 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
             network_excitation.calculate(
                 buf.edge_currents.as_slice(),
                 buf.edge_voltages.as_slice(),
-                &current_src,
-                &voltage_src,
+                current_src,
+                voltage_src,
                 edge_types,
                 config.parallelism.matrix_vector_product,
             );
+            if !network_excitation
+                .network()
+                .iter()
+                .all(|value| value.is_finite())
+            {
+                return Err(SolveError::NonFiniteEvaluation);
+            }
 
             // Block 2: Solve for the mesh current vector
             // Store the values of b in x, since the direct solver replaces b in Ax = b with x.
-            buf.x
-                .as_mut_slice()
-                .copy_from_slice(network_excitation.network().as_slice());
+            if let Some(previous) = initial_unknowns {
+                buf.x.copy_from_slice(previous);
+            } else {
+                buf.x.copy_from_slice(network_excitation.network());
+            }
 
-            buf.jac
-                .as_mut_slice()
-                .copy_from_slice(coefficient_matrix.coefficient_matrix().as_slice());
-            if !crate::linalg::solve(&mut buf.lu, &mut buf.jac, &mut buf.x, config.parallelism) {
-                return Err(SolveError::SingularJacobian);
+            if initial_unknowns.is_none() {
+                buf.jac
+                    .as_mut_slice()
+                    .copy_from_slice(coefficient_matrix.coefficient_matrix().as_slice());
+                if buf.jac.iter().any(|value| !value.is_finite()) {
+                    return Err(SolveError::NonFiniteEvaluation);
+                }
+                if !crate::linalg::solve(&mut buf.lu, &mut buf.jac, &mut buf.x, config.parallelism)
+                {
+                    return Err(SolveError::SingularJacobian);
+                }
             }
 
             // Block 3: Store initial resistances values for the "-1" iteration
@@ -975,208 +1272,61 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                 .copy_from_slice(buf.edge_resistances.as_slice());
         }
 
-        // Initalize loop variables
-        let mut iter_count: usize = 0;
+        Ok(())
+    }
 
-        while iter_count < config.maxiter {
-            // Block 4: Calculate edge current from mesh current
-            self.calculate_edge_currents_and_voltages(config.parallelism.matrix_vector_product);
-
-            // Limit scope of split_mut borrows.
-            {
-                let (
-                    network_excitation,
-                    coefficient_matrix,
-                    edge_to_system,
-                    unknowns_to_edges,
-                    resistance_coupling,
-                    edge_types,
-                    buf,
-                ) = self.split_mut();
-
-                // Block 3: Generate initial values of the "-1" iteration
-                if iter_count == 0 {
-                    buf.edge_currents_prev
-                        .as_mut_slice()
-                        .copy_from_slice(buf.edge_currents.as_slice());
-                    buf.edge_currents_prev
-                        .iter_mut()
-                        .for_each(|x| *x *= config.prev_value_variation);
-                }
-
-                // Block 5,6,7: Calculate the new coefficient matrices and excitations
-                let coefficient_matrix = if !resistances.is_const() {
-                    resistances.calculate(FunctionArgs {
-                        edge_value_and_type: EdgeValueAndTypeMut {
-                            values: buf.edge_resistances.as_mut_slice(),
-                            edge_types,
-                            value_type: Type::Resistance,
-                        },
-                        edge_voltages: buf.edge_voltages.as_slice(),
-                        edge_currents: buf.edge_currents.as_slice(),
-                    });
-                    Self::prepare_coefficient_values(
-                        edge_types,
-                        &buf.edge_resistances,
-                        &mut buf.coefficient_values,
-                    );
-                    coefficient_matrix.calculate(&buf.coefficient_values, config.parallelism)
-                } else {
-                    coefficient_matrix.coefficient_matrix()
-                };
-
-                network_excitation.calculate(
-                    buf.edge_currents.as_slice(),
-                    buf.edge_voltages.as_slice(),
-                    &current_src,
-                    &voltage_src,
-                    edge_types,
-                    config.parallelism.matrix_vector_product,
-                );
-
-                // Calculate the residual error f(x) = A*x - b (iteration finishes if this value is zero)
-                // ======================================================================================
-
-                // Calculate = A*x
-                crate::linalg::gemv(
-                    &mut buf.f_x,
-                    coefficient_matrix,
-                    &buf.x,
-                    config.parallelism.matrix_vector_product,
-                );
-
-                // Calculate (A*x) - b
-                buf.f_x
-                    .iter_mut()
-                    .zip(network_excitation.network().iter())
-                    .for_each(|(f_x, b)| {
-                        *f_x -= *b;
-                    });
-
-                // Check the maximum change of resistances, elementwise. If all changes
-                // are below a threshold defined by ϵ, the loop is stopped.
-                if config.is_root(
-                    buf.f_x.as_slice(),
-                    network_excitation.network().as_slice(),
-                    current_equation_count,
-                ) {
-                    break;
-                }
-
-                // Block 11: Update the iteration counter
-                iter_count += 1;
-
-                if iter_count >= config.maxiter {
-                    return Err(SolveError::MaxIterReached(config.maxiter));
-                }
-
-                // Block 9: Calculate the Jacobian
-                match jacobian.as_mut() {
-                    Some(jac_fn) => {
-                        let jacobian_rows = buf.jac.nrows();
-                        let jacobian_cols = buf.jac.ncols();
-                        jac_fn(
-                            MatrixViewMut::new(
-                                buf.jac.as_mut_slice(),
-                                jacobian_rows,
-                                jacobian_cols,
-                            ),
-                            State {
-                                method: Self::METHOD,
-                                coefficient_matrix: coefficient_matrix.as_slice(),
-                                coefficient_matrix_shape: (
-                                    coefficient_matrix.nrows(),
-                                    coefficient_matrix.ncols(),
-                                ),
-                                unknowns: buf.x.as_slice(),
-                                excitation: network_excitation.network().as_slice(),
-                                edge_to_system: edge_to_system.as_slice(),
-                                edge_to_system_shape: (
-                                    edge_to_system.nrows(),
-                                    edge_to_system.ncols(),
-                                ),
-                                unknowns_to_edges: unknowns_to_edges.as_slice(),
-                                unknowns_to_edges_shape: (
-                                    unknowns_to_edges.nrows(),
-                                    unknowns_to_edges.ncols(),
-                                ),
-                                resistance_coupling,
-                                edge_types,
-                                edge_resistances: buf.edge_resistances.as_slice(),
-                                edge_resistances_prev: buf.edge_resistances_prev.as_slice(),
-                                edge_currents: buf.edge_currents.as_slice(),
-                                edge_currents_prev: buf.edge_currents_prev.as_slice(),
-                                edge_voltages: buf.edge_voltages.as_slice(),
-                                edge_voltages_prev: buf.edge_voltages_prev.as_slice(),
-                            },
-                        );
-                    }
-                    None => {
-                        // Define the Jacobian function as f(x) = Ax - b, where A is the system matrix,
-                        // x is the x vector and b is the b vector.
-                        let jac_function = |f_x: &mut [f64], x: &[f64]| {
-                            buf.x_for_jac.as_mut_slice().copy_from_slice(x);
-                            crate::linalg::gemv(
-                                &mut buf.f_x_for_jac,
-                                coefficient_matrix,
-                                &buf.x_for_jac,
-                                config.parallelism.matrix_vector_product,
-                            );
-
-                            f_x.iter_mut()
-                                .zip(buf.f_x_for_jac.iter())
-                                .zip(network_excitation.network().iter())
-                                .for_each(|((y, f_x_for_jac), b)| {
-                                    *y = *f_x_for_jac - *b;
-                                });
-                        };
-                        central_jacobian(
-                            buf.jac.as_mut_slice(),
-                            buf.x.as_slice(),
-                            config.finite_difference_stepwidth,
-                            buf.jac_x.as_mut_slice(),
-                            buf.jac_f_x.as_mut_slice(),
-                            jac_function,
-                        );
-                    }
-                }
-
-                // Check if the Jacobian contains a NaN-element. If this is the case, the solver failed.
-                if buf.jac.iter().any(|x| x.is_nan()) {
-                    return Err(SolveError::SingularJacobian);
-                }
-
-                // Introduce the dampening factor for the Jacobian
-                if config.dampening != 1.0 {
-                    buf.jac.scale_mut(config.dampening);
-                }
-
-                // Calculate f(x) / f'(x) into self.f_x
-                if !crate::linalg::solve(
-                    &mut buf.lu,
-                    &mut buf.jac,
-                    &mut buf.f_x,
-                    config.parallelism,
-                ) {
-                    return Err(SolveError::SingularJacobian);
-                }
-
-                // Update x_n+1 = x_n - f(x) / f'(x)
-                buf.x
-                    .as_mut_slice()
-                    .iter_mut()
-                    .zip(buf.f_x.iter())
-                    .for_each(|(x, f_x)| {
-                        *x -= *f_x;
-                    });
-
-                // Store the resistance / current / voltage values of the previous iteration
-                buf.update_prev();
+    /// Iterate the selected algorithm at one source scale.
+    ///
+    /// Each stage constructs a fresh algorithm instance, so runtime state such
+    /// as Anderson history cannot leak between source levels or retries.
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::type_complexity)]
+    fn solve_stage<'j>(
+        &mut self,
+        resistances: Resistances,
+        current_src: CurrentSources,
+        voltage_src: VoltageSources,
+        initial_edge_resistances: Option<&[f64]>,
+        initial_edge_currents: Option<&[f64]>,
+        initial_unknowns: Option<&[f64]>,
+        jacobian: Option<&mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'j)>,
+        source_scale: f64,
+        config: &SolverConfig,
+    ) -> Result<usize, SolveError> {
+        config.validate()?;
+        let mut solver = config.algorithm.initialize(jacobian)?;
+        self.initialize_stage(
+            &resistances,
+            &current_src,
+            &voltage_src,
+            initial_edge_resistances,
+            initial_edge_currents,
+            initial_unknowns,
+            source_scale,
+            config,
+        )?;
+        let current_equation_count = self.current_equation_count();
+        let mut context = IterationContext::new(
+            self,
+            resistances,
+            current_src,
+            voltage_src,
+            config,
+            current_equation_count,
+        );
+        let mut iteration = 0;
+        loop {
+            context.evaluate()?;
+            if context.has_converged() {
+                break;
             }
+            iteration += 1;
+            if iteration >= config.maxiter {
+                return Err(SolveError::MaxIterReached(config.maxiter));
+            }
+            solver.step(&mut context)?;
         }
-
-        let (_, _, _, _, _, edge_types, buf) = self.split_mut();
-        Ok(Solution::new(buf, edge_types, iter_count))
+        Ok(iteration)
     }
 }
 
@@ -1185,70 +1335,95 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
 /**
 Solver parameters used in the [`NetworkAnalysis::solve`] function.
 
-The default values given for each field are used in the implementation of the
-[`Default`] trait.
+For a nonlinear network, the solver starts with estimates for the unknown
+currents and voltages, calculates the resulting component values, and repeats
+the calculation until the network equations are satisfied closely enough.
+This configuration controls which update method is used, how close the
+equations must be to accept a result, and how much work is allowed.
 
-# Features
+# Choosing an algorithm
 
-This struct can be serialized / deserialized via the
-[serde](https://crates.io/crates/serde) crate if the `serde` feature is enabled.
+The default algorithm is Newton–Raphson with backtracking. It often converges
+quickly, but its numerical derivative calculation requires extra network
+evaluations. Picard iteration is a simpler alternative that avoids derivatives
+but may need more iterations or may oscillate. Anderson acceleration uses
+recent Picard results to improve progress, at the cost of additional memory.
+See [`SolverAlgorithm`] for further explanation and references. No algorithm
+is guaranteed to converge for every network.
 
-Iteration stops when every equation residual `rᵢ = (A x - b)ᵢ` satisfies
+# Tolerances
+
+The solver cannot generally satisfy every network equation exactly using
+floating-point arithmetic and iterative calculations. Tolerances specify how
+small the mismatch must be before the solver accepts the solution. For example,
+current balance at a node ideally sums to zero; the current tolerance specifies
+how close that sum must be. Smaller tolerances demand a closer match and may
+require more iterations or prevent a difficult solve from completing.
+
+The absolute current and voltage tolerances are expressed in amperes and volts
+for electrical networks. In magnetic, thermal, or other network applications,
+they apply to the corresponding current-like and voltage-like equation
+quantities in the units used by the model. Choose absolute tolerances that are
+meaningful for those quantities; electrical defaults may not be appropriate.
+The relative tolerance is useful across equations whose values have different
+magnitudes. A relative tolerance of `1e-3` does not guarantee that every
+reported current or voltage is accurate to 0.1%; it limits equation residuals.
+
+The solver accepts a result when every equation residual `rᵢ = (A x - b)ᵢ`
+satisfies
 `|rᵢ| <= atolᵢ + relative_tolerance * max(|(A x)ᵢ|, |bᵢ|)`.
 `atolᵢ` is `absolute_current_tolerance` for current-equation rows and
 `absolute_voltage_tolerance` for voltage-equation rows. In mesh analysis,
 current-source mesh equations come first, followed by voltage equations. In
 nodal analysis, node current-balance equations come first, followed by
-voltage-source equations. These are SPICE-like tolerances, not a claim of full
-SPICE convergence semantics. Their naming and use are inspired by the
-`RELTOL`, `ABSTOL`, and `VNTOL` tolerances documented in the
-[ngspice User's Manual, §1.4, “Convergence”](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml#magicparlabel-269).
-The solver applies them to equation residuals; ngspice's convergence checks
-are not identical.
+voltage-source and resistor voltage-law equations. The corresponding mesh
+system has current-source mesh equations first, followed by mesh voltage
+equations and resistor voltage-law equations. These tolerances are inspired by
+the `RELTOL`, `ABSTOL`, and `VNTOL` tolerances documented in the
+[ngspice User's Manual, §1.4, “Convergence”](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml#magicparlabel-269),
+but the solver applies them to equation residuals; ngspice's convergence
+checks are not identical.
+
+# Other settings
+
+`maxiter` limits the number of nonlinear corrections at each source level.
+Increasing it allows the solver to try longer, but does not make a
+non-convergent network converge. Source stepping is an optional aid for
+difficult nonlinear solves; see [`SourceStepping`] for its operation and
+limitations. Parallelism thresholds control when the solver uses multiple
+threads; leave them at their defaults unless you are tuning performance for
+your network sizes and hardware.
+
+# Features
+
+This struct can be serialized and deserialized with
+[serde](https://crates.io/crates/serde) when the `serde` feature is enabled.
+
 */
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
 pub struct SolverConfig {
-    /**
-    This value is used to create a "zeroth" iteration value which is necessary
-    to start the first iteration. This is a heuristic value which can be varied
-    if the solver does not converge. Default is 0.9.
-     */
-    pub prev_value_variation: f64,
-    /// Relative residual tolerance, inspired by ngspice's `RELTOL`. Default is
-    /// `1e-3`.
+    /// Method used to update the solution estimate for nonlinear networks.
+    /// Constant networks are solved directly.
+    pub algorithm: SolverAlgorithm,
+    /// Whether source strengths are increased gradually to help solve a
+    /// difficult nonlinear network.
+    pub source_stepping: SourceStepping,
+    /// Allowed equation mismatch relative to equation magnitude. Default is
+    /// `1e-3`; this does not directly limit the error in every reported value.
     pub relative_tolerance: f64,
-    /// Absolute tolerance for current equations, in amperes, inspired by
-    /// ngspice's `ABSTOL`. Default is `1e-12`.
+    /// Absolute allowed mismatch in current equations, in amperes for
+    /// electrical networks. Choose suitable model units and scale for other
+    /// physical domains. Default is `1e-12`.
     pub absolute_current_tolerance: f64,
-    /// Absolute tolerance for voltage equations, in volts, inspired by
-    /// ngspice's `VNTOL`. Default is `1e-6`.
+    /// Absolute allowed mismatch in voltage equations, in volts for electrical
+    /// networks. Choose suitable model units and scale for other physical
+    /// domains. Default is `1e-6`.
     pub absolute_voltage_tolerance: f64,
-    /// Maximum number of iterations of the underlying Newton-Raphson solver.
-    /// When `maxiter` is exceeded, the solver terminates with an error. Default
-    /// is 200.
+    /// Maximum nonlinear iterations allowed at each source level.
+    /// Defaults to 200.
     pub maxiter: usize,
-    /**
-    If no custom Jacobian function is given, the Jacobian is calculated as a
-    finite difference approximation (see \[1\]) This field
-    `finite_difference_stepwidth` corresponds to the stepwidth `h`. Default is
-    the square root of the machine precision (`std::f64::EPSILON.sqrt()`).
-
-    1) Pauletti, Ruy & Almeida Neto, Edgard: A finite-difference approximation
-       to Newton´s Method Jacobian Matrices. IABSE-IASS Symposium London 2011).
-     */
-    pub finite_difference_stepwidth: f64,
-    /**
-    As described in \[2\], the dampening factor tau can be used to increase the
-    convergence probability at the cost of higher iteration time. Default is 1.0
-    (no dampening).
-
-    2) Okawa, Hirotada et al.: The W4 method: A new multi-dimensional
-       root-finding scheme for nonlinear systems of equations. Applied Numerical
-       Mathematics 183 (2023) 157-172.
-     */
-    pub dampening: f64,
     /// Work thresholds controlling when solver-owned operations use parallelism.
     #[cfg_attr(feature = "serde", serde(default))]
     pub parallelism: ParallelismThresholds,
@@ -1309,6 +1484,53 @@ impl Default for ParallelismThresholds {
 }
 
 impl SolverConfig {
+    pub(crate) fn validate(&self) -> Result<(), SolveError> {
+        let valid_positive = |value: f64| value.is_finite() && value > 0.0;
+        if self.maxiter == 0
+            || !valid_positive(self.absolute_current_tolerance)
+            || !valid_positive(self.absolute_voltage_tolerance)
+            || !self.relative_tolerance.is_finite()
+            || self.relative_tolerance < 0.0
+        {
+            return Err(SolveError::InvalidSolverConfig);
+        }
+        self.algorithm.validate()?;
+        self.source_stepping.validate()?;
+        Ok(())
+    }
+
+    pub(crate) fn scaled_residual_norm(
+        &self,
+        residuals: &[f64],
+        excitations: &[f64],
+        current_equation_count: usize,
+        source_scale: f64,
+    ) -> f64 {
+        residuals
+            .iter()
+            .zip(excitations)
+            .enumerate()
+            .map(|(row, (&residual, &excitation))| {
+                let b = source_scale * excitation;
+                let lhs = residual + b;
+                if !residual.is_finite() || !b.is_finite() || !lhs.is_finite() {
+                    return f64::INFINITY;
+                }
+                let atol = if row < current_equation_count {
+                    self.absolute_current_tolerance
+                } else {
+                    self.absolute_voltage_tolerance
+                };
+                let bound = atol + self.relative_tolerance * lhs.abs().max(b.abs());
+                if !bound.is_finite() {
+                    f64::INFINITY
+                } else {
+                    residual.abs() / bound
+                }
+            })
+            .fold(0.0_f64, f64::max)
+    }
+
     /**
     Tests whether each residual satisfies the absolute and relative convergence
     criterion for its equation type.
@@ -1319,12 +1541,14 @@ impl SolverConfig {
         residuals: &[f64],
         excitations: &[f64],
         current_equation_count: usize,
+        excitation_scale: f64,
     ) -> bool {
         residuals
             .iter()
             .zip(excitations)
             .enumerate()
             .all(|(row, (&residual, &excitation))| {
+                let excitation = excitation_scale * excitation;
                 let lhs = residual + excitation;
                 if !residual.is_finite() || !excitation.is_finite() || !lhs.is_finite() {
                     return false;
@@ -1348,13 +1572,12 @@ impl Default for SolverConfig {
      */
     fn default() -> Self {
         Self {
-            prev_value_variation: 0.9,
+            algorithm: SolverAlgorithm::default(),
+            source_stepping: SourceStepping::default(),
             relative_tolerance: 1e-3,
             absolute_current_tolerance: 1e-12,
             absolute_voltage_tolerance: 1e-6,
             maxiter: 200,
-            finite_difference_stepwidth: f64::EPSILON.sqrt(),
-            dampening: 1.0,
             parallelism: ParallelismThresholds::default(),
         }
     }
@@ -1548,6 +1771,13 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
             EdgeValueInputs::IdxAndVals(items) => {
                 let type_of_self = T::as_type();
                 for (idx, val) in items.iter().cloned() {
+                    if idx >= edge_count {
+                        return Err(SolveError::OutOfBoundsIdx {
+                            idx_and_val_type: type_of_self,
+                            idx,
+                            edge_count,
+                        });
+                    }
                     if val < 0.0 {
                         return Err(SolveError::NonPositiveResistance { val, idx });
                     }
@@ -1561,13 +1791,6 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
                             edge_type_check: type_of_self,
                         });
                     }
-                    if idx >= edge_count {
-                        return Err(SolveError::OutOfBoundsIdx {
-                            idx_and_val_type: type_of_self,
-                            idx,
-                            edge_count,
-                        });
-                    }
                 }
             }
             _ => (),
@@ -1579,7 +1802,7 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
     Populates the edge values given in `args` (field
     `edge_value_and_type.values`) using `self`.
 
-    # Example
+    # Examples
     ```
     use network_analysis::{Type, EdgeValueAndTypeMut, FunctionArgs, Resistances};
 
@@ -1648,7 +1871,7 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
     Returns true, if the excitation is constant (true for all enum variants
     except [`EdgeValueInputs::Function`]).
 
-    # Example
+    # Examples
     ```
     use network_analysis::{FunctionArgs, Resistances, CurrentSources, VoltageSources};
 
@@ -1684,14 +1907,15 @@ A struct containing information about the nonlinear equation system (both its
 general structure and the concrete values of its component). [`State`] provides
 this information to a user-supplied Jacobian calculation function.
 
-The network solver tries to solve the general matrix equation `A * x = b`, with
-`A` being the coefficient matrix, `x` being the unknowns (the mesh currents for
-[`MeshAnalysis`](`crate::MeshAnalysis`) or the node potential for
-[`NodalAnalysis`](`crate::NodalAnalysis`) and `b` being the excitations (current
-and / or voltage sources).
+The network solver tries to solve `A * x = b`, where `A` is the coefficient
+matrix, `x` contains the unknowns, and `b` contains current and voltage
+excitations. Mesh analysis uses mesh currents, plus explicit resistor voltages
+for function-based resistances. Nodal analysis uses node potentials and
+voltage-source currents, plus explicit resistor currents for function-based
+resistances. See [`State::unknowns`] for the order of those unknowns.
 
-This is equivalent to searching the root of `A * x - b = 0`, hence the
-Newton-Raphson root finding algorithm can be applied. This requires calculating
+This is equivalent to searching for `A * x - b = 0`, so the
+Newton–Raphson root-finding algorithm can be applied. This requires calculating
 the Jacobian, where every equation of the system is derived by every value of
 `x` (see <https://en.wikipedia.org/wiki/Jacobian_matrix_and_determinant>). By
 default, the network solver uses a finite differences approximation of the
@@ -1705,102 +1929,47 @@ linear algebra operations.
 
 The following example shows how to write a custom Jacobian calculation function.
 ```
-use approxim; // Needed for result assertion
 use network_analysis::*;
 
-// Problem definition
-// =====================================================================
-
-/*
-This creates the following network with two voltage sources at 0 and 6
- ┌─[1]─┬─[2]─┐
-[0]   [6]   [3]
- └─[5]─┴─[4]─┘
-*/
-let mut edges: Vec<EdgeListEdge> = Vec::new();
-edges.push(EdgeListEdge::new(vec![5], vec![1], Type::Voltage));
-edges.push(EdgeListEdge::new(vec![0], vec![2, 6], Type::Resistance));
-edges.push(EdgeListEdge::new(vec![1, 6], vec![3], Type::Resistance));
-edges.push(EdgeListEdge::new(vec![2], vec![4], Type::Resistance));
-edges.push(EdgeListEdge::new(vec![3], vec![5, 6], Type::Resistance));
-edges.push(EdgeListEdge::new(vec![4, 6], vec![0], Type::Resistance));
-edges.push(EdgeListEdge::new(vec![1, 2], vec![4, 5], Type::Voltage));
-let network = Network::from_edge_list_edges(&edges).expect("valid network");
-let mut mesh_analysis = MeshAnalysis::new(&network);
-
-/*
-All resistances are the square of the current going through them + 1
-The resulting equation system is therefore nonlinear and requires iterations to be solved.
-*/
-let resistances = EdgeValueInputs::Function(&|mut args: FunctionArgs<'_>| {
-    for (idx, val) in args.edge_value_and_type.iter_mut() {
-         *val = 1.0 + args.edge_currents[idx].powi(2);
+// Three parallel edges: a 2 V source, R(v) = 1 + v², and a 1 Ω resistor.
+let network = Network::from_node_edges(&[
+    NodeEdge::new(0, 1, Type::Voltage),
+    NodeEdge::new(0, 1, Type::Resistance),
+    NodeEdge::new(0, 1, Type::Resistance),
+]).unwrap();
+let mut analysis = MeshAnalysis::new(&network);
+let resistance_law = |mut args: FunctionArgs<'_>| {
+    for (edge, resistance) in args.edge_value_and_type.iter_mut() {
+        *resistance = if edge == 1 {
+            1.0 + args.edge_voltages[edge].powi(2)
+        } else {
+            1.0
+        };
     }
-});
-
-let voltages = EdgeValueInputs::Slice(&[2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+};
 let config = SolverConfig::default();
 
-/**
-The derivative of `b` with respect to `x` is zero (voltage sources are
-constant). The derivative `d(A * x)/dx` can be rewritten as
-`dA/dx * x + A * dx/dx` (product rule). `dx/dx` is the unity vector, hence the
-equation simplifies to `dA/dx * x + A`.
-
-To calculate `dA/dx`, one needs to understand that the elements (sum of
-resistances in this case) of `A` are a function of the individual edge currents,
-not of `x` (`x` is a sum of multiple edge currents). Therefore, the following
-formula results for deriving any matrix element by x:
-`dA[row, col]/dx[row] = d(edge_current[0])/dx[row] * d(edge_resistance[0])/d(edge_current[0]) + d(edge_current[1])/dx[row] * d(edge_resistance[1])/d(edge_current[1]) + ...`
-The value of `d(edge_current[edge])/dx[row]` is equal to
-`-data.edge_to_system[(row, edge)]` (which describes the coupling between meshes
-and edges).
-*/
-fn calc_jacobian(mut jacobian: MatrixViewMut<'_>, state: State<'_>) {
-    let ncols = jacobian.ncols();
-    let nrows = jacobian.nrows();
-    let nedges = state.edge_types().len();
-
-    for col in 0..ncols {
-        for row in 0..nrows {
-            let mut sum = state.coefficient_matrix()[(row, col)]; // this is A[row, col] from the function docstring
-            for (edge, edge_type) in state.edge_types().iter().enumerate() {
-                // Filter out excitation edges
-                if Type::Resistance == *edge_type {
-                    // Read out the negative coupling from the system matrix
-                    let coupling = -state.edge_to_system()[(row, edge)];
-
-                    // Derivative of `edge_currents[idx].powi(2)` is:
-                    let derivative = coupling * 2.0 * state.edge_currents()[edge];
-
-                    // Add to entry
-                    sum += derivative;
-                }
-            }
-            jacobian[(row, col)] = sum;
+// Two mesh currents followed by resistor voltages in edge order.
+let mut jacobian = |mut output: MatrixViewMut<'_>, state: State<'_>| {
+    assert_eq!(state.analysis_method(), AnalysisMethod::Mesh);
+    assert_eq!(output.shape(), (4, 4));
+    // Every element, including zeros, must be written.
+    for col in 0..4 {
+        for row in 0..4 {
+            output[(row, col)] = state.coefficient_matrix()[(row, col)];
         }
     }
-}
-
-// Solving with a numerically approximated Jacobian
-let sol = mesh_analysis
-    .solve(resistances, EdgeValueInputs::None(PhantomData), voltages, &config)
-    .expect("can be solved");
-let edge_currents_fd = sol.currents().to_vec();
-assert_eq!(sol.iter_count(), 43);
-
-// Solving with analytical Jacobian
-let mut jacobian = calc_jacobian;
-let sol = mesh_analysis
+    // The voltage-law residual for edge 1 is
+    // v₁ - (1 + v₁²) i₁. Its derivative with respect to v₁
+    // adds -2 v₁ i₁ to the coefficient matrix's unit diagonal.
+    output[(2, 2)] -= 2.0 * state.edge_voltages()[1] * state.edge_currents()[1];
+};
+let solution = analysis
     .with_custom_jacobian(&mut jacobian)
-    .solve(resistances, EdgeValueInputs::None(PhantomData), voltages, &config)
-    .expect("can be solved");
-let edge_currents_an = sol.currents().to_vec();
-assert_eq!(sol.iter_count(), 14);
-
-for (curr_fd, curr_an) in edge_currents_fd.iter().cloned().zip(edge_currents_an.iter().cloned()) {
-    approxim::assert_abs_diff_eq!(curr_fd, curr_an, epsilon = 1e-3);
-}
+    .solve(Resistances::Function(&resistance_law), CurrentSources::none(),
+        VoltageSources::Slice(&[2.0, 0.0, 0.0]), &config)
+    .unwrap();
+assert!((solution.currents()[1] - 0.4).abs() < 1e-8);
 ```
 */
 /// Immutable snapshot of the nonlinear system state passed to a custom
@@ -1841,8 +2010,19 @@ impl<'a> State<'a> {
             self.coefficient_matrix_shape.1,
         )
     }
-    /// Current unknown vector `x` (mesh currents or node potentials and source
-    /// currents).
+    /// Current unknown vector `x`.
+    ///
+    /// Mesh analysis uses mesh currents (current-source meshes first), then,
+    /// for function-based resistances, resistor voltages in edge order. Its
+    /// first rows prescribe current-source mesh currents; the remaining mesh
+    /// rows enforce voltage sums and the extra rows enforce
+    /// `resistor_voltage = resistance * edge_current`.
+    ///
+    /// Nodal analysis uses node potentials (excluding the reference node),
+    /// then voltage-source currents in edge order. With function-based
+    /// resistances, resistor currents in edge order follow the voltage-source
+    /// currents. Its extra rows enforce
+    /// `edge_voltage = resistance * resistor_current`.
     pub fn unknowns(&self) -> &'a [f64] {
         self.unknowns
     }
@@ -1859,7 +2039,9 @@ impl<'a> State<'a> {
         )
     }
     /// Transformation from unknowns to edge currents (mesh) or voltages
-    /// (nodal).
+    /// (nodal). In either augmented system, the columns for added resistor
+    /// unknowns are zero: mesh currents determine edge currents, while
+    /// nodal potentials determine edge voltages.
     pub fn unknowns_to_edges(&self) -> MatrixView<'a> {
         MatrixView::new(
             self.unknowns_to_edges,
@@ -2021,6 +2203,7 @@ Struct to calculate the coefficient / system matrix (the `A` in `A * x = b`).
 #[derive(Debug, Clone)]
 pub(crate) struct CoefficientMatrix {
     coefficient_matrix: Matrix<f64>,
+    baseline: Vec<f64>,
     edge_to_network_resistance: Arc<ResistanceCoupling>,
 }
 
@@ -2033,6 +2216,7 @@ impl CoefficientMatrix {
         assert!(coefficient_matrix.ncols() >= edge_to_network_resistance.ncols());
         assert!(coefficient_matrix.nrows() >= edge_to_network_resistance.nrows());
         Self {
+            baseline: coefficient_matrix.as_slice().to_vec(),
             coefficient_matrix,
             edge_to_network_resistance,
         }
@@ -2055,15 +2239,18 @@ impl CoefficientMatrix {
         let work = rows
             .saturating_mul(cols)
             .saturating_mul(coupling.edge_count());
+        let matrix_rows = self.coefficient_matrix.nrows().max(1);
+        let baseline = &self.baseline;
         let calculate_column = |col: usize, column: &mut [f64]| {
             for (row, coefficient) in column.iter_mut().take(rows).enumerate() {
                 let values = &coupling[(row, col)];
                 if !values.is_empty() {
-                    *coefficient = values
-                        .iter()
-                        .zip(coefficient_values)
-                        .map(|(coupling, value)| value * coupling)
-                        .sum();
+                    *coefficient = baseline[col * matrix_rows + row]
+                        + values
+                            .iter()
+                            .zip(coefficient_values)
+                            .map(|(coupling, value)| value * coupling)
+                            .sum::<f64>();
                 }
             }
         };
@@ -2074,7 +2261,6 @@ impl CoefficientMatrix {
                 .enumerate()
                 .for_each(|(col, column)| calculate_column(col, column));
         } else {
-            let matrix_rows = self.coefficient_matrix.nrows().max(1);
             for (col, column) in self
                 .coefficient_matrix
                 .as_mut_slice()
@@ -2104,6 +2290,7 @@ excitation (the `b` in `A * x = b`).
 #[derive(Debug, Clone)]
 pub(crate) struct NetworkExcitation {
     constant: bool,
+    scale: f64,
     network: Vec<f64>,
     edges: Vec<f64>,
     conversion: Matrix<f64>, // Convert from edge to network excitation
@@ -2115,10 +2302,15 @@ impl NetworkExcitation {
         let network = vec![0.0; conversion.nrows()];
         Self {
             constant: false,
+            scale: 1.0,
             network,
             edges,
             conversion,
         }
+    }
+
+    pub(crate) fn conversion(&self) -> &Matrix<f64> {
+        &self.conversion
     }
 
     /**
@@ -2138,6 +2330,9 @@ impl NetworkExcitation {
             return &self.network;
         }
 
+        // A prior call may have scaled the edge values. Recompute each
+        // excitation from scratch so partial input slices do not compound it.
+        self.edges.fill(0.0);
         current_src.calculate(FunctionArgs {
             edge_value_and_type: EdgeValueAndTypeMut {
                 values: self.edges.as_mut_slice(),
@@ -2159,6 +2354,7 @@ impl NetworkExcitation {
 
         // Invert voltage sources
         for (val, edge_type) in self.edges.iter_mut().zip(edge_types.iter()) {
+            *val *= self.scale;
             if *edge_type == Type::Voltage {
                 *val = -*val;
             }
@@ -2178,8 +2374,10 @@ impl NetworkExcitation {
         current_src: &CurrentSources,
         voltage_src: &VoltageSources,
         edge_types: &[Type],
+        scale: f64,
         threshold: usize,
     ) {
+        self.scale = scale;
         // Reset the vectors from previous solve calls
         self.edges.iter_mut().for_each(|elem| *elem = 0.0);
         self.network.iter_mut().for_each(|elem| *elem = 0.0);
@@ -2208,6 +2406,7 @@ impl NetworkExcitation {
             });
 
             for (val, edge_type) in self.edges.iter_mut().zip(edge_types.iter()) {
+                *val *= scale;
                 if *edge_type == Type::Voltage {
                     *val = -*val;
                 }
@@ -2257,7 +2456,6 @@ pub(crate) struct Buffer {
     pub(crate) lu: crate::linalg::LuWorkspace,
 
     // Buffers for the calcution of the jacobian
-    pub(crate) jac_x: Vec<f64>,
     pub(crate) jac_f_x: Vec<f64>,
 }
 
@@ -2277,7 +2475,6 @@ impl Buffer {
             f_x_for_jac: vec![0.0; network_equations],
             jac: Matrix::repeat(network_equations, network_equations, 0.0),
             lu: crate::linalg::LuWorkspace::new(network_equations),
-            jac_x: vec![0.0; network_equations],
             jac_f_x: vec![0.0; network_equations],
         }
     }
@@ -2303,21 +2500,58 @@ impl Buffer {
 mod tests {
 
     use super::*;
+    #[cfg(feature = "serde")]
+    use crate::AndersonConfig;
+
+    #[test]
+    fn solver_configuration_defaults_to_newton_and_adaptive_stepping() {
+        let config = SolverConfig::default();
+        assert!(matches!(
+            config.algorithm,
+            SolverAlgorithm::NewtonRaphson(_)
+        ));
+        assert!(matches!(
+            config.source_stepping,
+            SourceStepping::OnFailure(_)
+        ));
+        let SourceStepping::OnFailure(stepping) = config.source_stepping else {
+            unreachable!();
+        };
+        assert_eq!(stepping.initial_step, 0.2);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn algorithm_and_source_stepping_round_trip_through_serde() {
+        let config = SolverConfig {
+            algorithm: SolverAlgorithm::Anderson(AndersonConfig {
+                relaxation: 0.7,
+                history_depth: 3,
+            }),
+            source_stepping: SourceStepping::Always(Default::default()),
+            ..SolverConfig::default()
+        };
+        let encoded = serde_value::to_value(&config).unwrap();
+        let decoded = SolverConfig::deserialize(encoded).unwrap();
+        assert_eq!(decoded.algorithm, config.algorithm);
+        assert_eq!(decoded.source_stepping, config.source_stepping);
+        assert_eq!(decoded.parallelism, config.parallelism);
+    }
 
     #[test]
     fn solver_convergence_uses_current_and_voltage_tolerances() {
         let config = SolverConfig::default();
 
-        assert!(config.is_root(&[5e-13, 5e-7], &[0.0, 0.0], 1));
-        assert!(!config.is_root(&[5e-7, 5e-13], &[0.0, 0.0], 1));
+        assert!(config.is_root(&[5e-13, 5e-7], &[0.0, 0.0], 1, 1.0));
+        assert!(!config.is_root(&[5e-7, 5e-13], &[0.0, 0.0], 1, 1.0));
     }
 
     #[test]
     fn solver_convergence_uses_relative_tolerance() {
         let config = SolverConfig::default();
 
-        assert!(config.is_root(&[0.5], &[1_000.0], 1));
-        assert!(!config.is_root(&[2.0], &[1_000.0], 1));
+        assert!(config.is_root(&[0.5], &[1_000.0], 1, 1.0));
+        assert!(!config.is_root(&[2.0], &[1_000.0], 1, 1.0));
     }
 
     #[test]

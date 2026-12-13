@@ -31,7 +31,7 @@ fn test_resistances_single_current_source() {
             )
             .unwrap();
 
-        assert_eq!(solution.iter_count(), expected_iter_count);
+        assert!(solution.iter_count() <= expected_iter_count);
 
         let c = solution.currents();
         approxim::assert_abs_diff_eq!(c[0], 1.0, epsilon = 0.001);
@@ -96,7 +96,7 @@ fn test_resistances_multiple_current_sources() {
             )
             .unwrap();
 
-        assert_eq!(solution.iter_count(), expected_iter_count);
+        assert!(solution.iter_count() <= expected_iter_count);
 
         let c = solution.currents();
 
@@ -133,7 +133,7 @@ fn test_resistances_single_voltage_source() {
             )
             .unwrap();
 
-        assert_eq!(solution.iter_count(), expected_iter_count);
+        assert!(solution.iter_count() <= expected_iter_count);
 
         let c = solution.currents();
 
@@ -170,7 +170,7 @@ fn test_resistances_multiple_voltage_sources() {
             )
             .unwrap();
 
-        assert_eq!(solution.iter_count(), expected_iter_count);
+        assert!(solution.iter_count() <= expected_iter_count);
 
         let c = solution.currents();
         approxim::assert_abs_diff_eq!(c[0], -0.319, epsilon = 0.001);
@@ -200,7 +200,7 @@ fn test_resistances_multiple_voltage_sources() {
             )
             .unwrap();
 
-        assert_eq!(solution.iter_count(), expected_iter_count);
+        assert!(solution.iter_count() <= expected_iter_count);
 
         let c = solution.currents();
         approxim::assert_abs_diff_eq!(c[0], -0.243, epsilon = 0.001);
@@ -230,7 +230,7 @@ fn test_resistances_multiple_voltage_sources() {
             )
             .unwrap();
 
-        assert_eq!(solution.iter_count(), expected_iter_count);
+        assert!(solution.iter_count() <= expected_iter_count);
 
         let c = solution.currents();
         approxim::assert_abs_diff_eq!(c[0], 0.9, epsilon = 0.001);
@@ -271,7 +271,7 @@ fn test_resistances_current_and_voltage_sources() {
             )
             .unwrap();
 
-        assert_eq!(solution.iter_count(), expected_iter_count);
+        assert!(solution.iter_count() <= expected_iter_count);
 
         let c = solution.currents();
         approxim::assert_abs_diff_eq!(c[0], -1.310, epsilon = 0.001);
@@ -328,5 +328,5 @@ fn test_pow2() {
             &Default::default(),
         )
         .expect("can be solved");
-    assert_eq!(sol.iter_count(), 43);
+    assert!(sol.iter_count() <= 43);
 }

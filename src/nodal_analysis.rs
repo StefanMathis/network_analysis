@@ -34,9 +34,15 @@ In comparison to the closely related
 [mesh analysis](https://en.wikipedia.org/wiki/Mesh_analysis) method, which is
 available via the [`MeshAnalysis`](crate::mesh_analysis::MeshAnalysis) struct,
 nodal analysis is especially well suited for networks with a low number of nodes
-in comparison to the number ofedges and few voltage sources since the number of
-equations which need to be solved is equal to the number of nodes minus one (see
+in comparison to the number of edges and few voltage sources. With constant
+resistances, the number of equations is the number of nodes minus one (see
 [`NodalAnalysis::node_count()`]) plus the number of voltage sources.
+
+With function-based resistances, the solver adds one current unknown and one
+voltage-law equation per resistor. This makes each resistor current agree with
+its current-dependent resistance at every trial state. The larger matrix and
+its unknown ordering are documented on [`State::unknowns`]. The smaller system
+for constant resistances is unchanged.
 
 # Examples
 
@@ -66,6 +72,7 @@ pub struct NodalAnalysis {
 
     // Buffer storage
     buf: Buffer,
+    augmented: Option<AugmentedNodalAnalysis>,
 }
 
 impl NetworkAnalysis for NodalAnalysis {
@@ -98,6 +105,7 @@ impl NetworkAnalysis for NodalAnalysis {
             zero_potential_node,
             edge_types,
             buf: Buffer::new(network.graph().edge_count(), number_node_equations),
+            augmented: None,
         }
     }
 
@@ -111,16 +119,38 @@ impl NetworkAnalysis for NodalAnalysis {
         jacobian: Option<&mut (dyn for<'b> FnMut(crate::MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError> {
-        NetworkAnalysisPriv::solve(
-            self,
-            resistances,
-            current_exc,
-            voltage_src,
-            initial_edge_resistances,
-            initial_edge_currents,
-            jacobian,
-            config,
-        )
+        if resistances.is_const() {
+            NetworkAnalysisPriv::solve(
+                self,
+                resistances,
+                current_exc,
+                voltage_src,
+                initial_edge_resistances,
+                initial_edge_currents,
+                jacobian,
+                config,
+            )
+        } else {
+            let augmented = self.augmented.get_or_insert_with(|| {
+                AugmentedNodalAnalysis::new(
+                    &self.edge_to_node,
+                    &self.unknowns_to_edge_voltage,
+                    &self.network_excitation,
+                    &self.coefficient_matrix,
+                    &self.edge_types,
+                )
+            });
+            NetworkAnalysisPriv::solve(
+                augmented,
+                resistances,
+                current_exc,
+                voltage_src,
+                initial_edge_resistances,
+                initial_edge_currents,
+                jacobian,
+                config,
+            )
+        }
     }
 
     fn edge_types(&self) -> &[Type] {
@@ -129,6 +159,10 @@ impl NetworkAnalysis for NodalAnalysis {
 }
 
 impl NetworkAnalysisPriv for NodalAnalysis {
+    fn method(&self) -> AnalysisMethod {
+        AnalysisMethod::Nodal
+    }
+
     fn current_equation_count(&self) -> usize {
         self.edge_to_node.nrows()
     }
@@ -212,6 +246,155 @@ impl NetworkAnalysisPriv for NodalAnalysis {
     }
 }
 
+/// Modified nodal system with one current unknown and one voltage-law
+/// equation per resistor. Constructed only for callback-defined resistances.
+#[derive(Debug, Clone)]
+struct AugmentedNodalAnalysis {
+    network_excitation: NetworkExcitation,
+    coefficient_matrix: CoefficientMatrix,
+    edge_to_node: Matrix<f64>,
+    unknowns_to_edge_voltage: Matrix<f64>,
+    resistance_coupling: std::sync::Arc<ResistanceCoupling>,
+    edge_types: Vec<Type>,
+    node_equations: usize,
+    voltage_sources: usize,
+    buf: Buffer,
+}
+
+impl AugmentedNodalAnalysis {
+    fn new(
+        edge_to_node: &Matrix<f64>,
+        unknowns_to_edge_voltage: &Matrix<f64>,
+        excitation: &NetworkExcitation,
+        coefficients: &CoefficientMatrix,
+        edge_types: &[Type],
+    ) -> Self {
+        let node_equations = edge_to_node.nrows();
+        let base_dim = coefficients.coefficient_matrix().nrows();
+        let voltage_sources = base_dim - node_equations;
+        let resistor_edges: Vec<_> = edge_types
+            .iter()
+            .enumerate()
+            .filter_map(|(index, kind)| (*kind == Type::Resistance).then_some(index))
+            .collect();
+        let dimension = base_dim + resistor_edges.len();
+        let edge_count = edge_types.len();
+
+        let mut matrix = Matrix::repeat(dimension, dimension, 0.0);
+        for col in 0..base_dim {
+            for row in 0..base_dim {
+                if row >= node_equations || col >= node_equations {
+                    matrix[(row, col)] = coefficients.coefficient_matrix()[(row, col)];
+                }
+            }
+        }
+        let mut coupling = ResistanceCoupling::new(dimension, dimension, edge_count, base_dim);
+        for (resistor, &edge) in resistor_edges.iter().enumerate() {
+            let row = base_dim + resistor;
+            for node in 0..node_equations {
+                matrix[(node, row)] = -edge_to_node[(node, edge)];
+                matrix[(row, node)] = edge_to_node[(node, edge)];
+            }
+            coupling.entry_mut(row, row)[edge] = 1.0;
+        }
+        let coefficient_matrix = CoefficientMatrix::new(matrix, coupling);
+        let resistance_coupling =
+            std::sync::Arc::clone(coefficient_matrix.edge_to_network_resistance_arc());
+
+        let mut conversion = Matrix::repeat(dimension, edge_count, 0.0);
+        for col in 0..edge_count {
+            for row in 0..base_dim {
+                conversion[(row, col)] = excitation.conversion()[(row, col)];
+            }
+        }
+        let mut edge_voltages = Matrix::repeat(edge_count, dimension, 0.0);
+        for col in 0..base_dim {
+            for row in 0..edge_count {
+                edge_voltages[(row, col)] = unknowns_to_edge_voltage[(row, col)];
+            }
+        }
+        Self {
+            network_excitation: NetworkExcitation::new(conversion),
+            coefficient_matrix,
+            edge_to_node: edge_to_node.clone(),
+            unknowns_to_edge_voltage: edge_voltages,
+            resistance_coupling,
+            edge_types: edge_types.to_vec(),
+            node_equations,
+            voltage_sources,
+            buf: Buffer::new(edge_count, dimension),
+        }
+    }
+}
+
+impl NetworkAnalysisPriv for AugmentedNodalAnalysis {
+    fn method(&self) -> AnalysisMethod {
+        AnalysisMethod::Nodal
+    }
+
+    fn current_equation_count(&self) -> usize {
+        self.node_equations
+    }
+
+    fn calculate_edge_currents_and_voltages(&mut self, threshold: usize) {
+        crate::linalg::gemv(
+            &mut self.buf.edge_voltages,
+            &self.unknowns_to_edge_voltage,
+            &self.buf.x,
+            threshold,
+        );
+        let mut voltage = 0;
+        let mut resistor = 0;
+        for (edge, kind) in self.edge_types.iter().enumerate() {
+            self.buf.edge_currents[edge] = match kind {
+                Type::Current => self.network_excitation.edges()[edge],
+                Type::Voltage => {
+                    let current = -self.buf.x[self.node_equations + voltage];
+                    voltage += 1;
+                    current
+                }
+                Type::Resistance => {
+                    let current = self.buf.x[self.node_equations + self.voltage_sources + resistor];
+                    resistor += 1;
+                    current
+                }
+            };
+        }
+    }
+
+    fn split_mut(
+        &mut self,
+    ) -> (
+        &mut NetworkExcitation,
+        &mut CoefficientMatrix,
+        &Matrix<f64>,
+        &Matrix<f64>,
+        &ResistanceCoupling,
+        &[Type],
+        &mut Buffer,
+    ) {
+        (
+            &mut self.network_excitation,
+            &mut self.coefficient_matrix,
+            &self.edge_to_node,
+            &self.unknowns_to_edge_voltage,
+            &self.resistance_coupling,
+            &self.edge_types,
+            &mut self.buf,
+        )
+    }
+
+    fn prepare_coefficient_values(edge_types: &[Type], resistances: &[f64], output: &mut [f64]) {
+        for ((value, resistance), kind) in output.iter_mut().zip(resistances).zip(edge_types) {
+            *value = if *kind == Type::Resistance {
+                *resistance
+            } else {
+                0.0
+            };
+        }
+    }
+}
+
 impl NodalAnalysis {
     /**
     Returns a matrix describing the coupling between the edges and the equation
@@ -249,6 +432,11 @@ impl NodalAnalysis {
     multiplication of this vector with the edge resistance vector and summing
     the resulting vector up returns the value of the corresponding system matrix
     element.
+
+    This describes the constant-resistance formulation. For function-based
+    resistances, the augmented equations instead use the resistance values
+    directly in each resistor's voltage law. See [`State::resistance_coupling`]
+    for the coupling of a custom Jacobian's current system.
 
     # Examples
 
@@ -327,13 +515,13 @@ impl NodalAnalysis {
     Returns a conversion matrix from node to edge voltages. This function is
     mainly meant to be used in custom Jacobian implementations.
 
-    As explained in the docstring of [`State`], a custom Jacobian function
-    receives the node voltages as an input argument. The matrix provided by this
-    function can then be used to calculate the edge currents via matrix
-    multiplication:
+    The matrix maps the constant-resistance system's unknowns to edge
+    voltages:
 
-    `C * n = e`, where `C` is this matrix, `n` is the node voltage vector and
-    `e` is the edge voltage vector.
+    `C * x = e`, where `x` contains node potentials and voltage-source
+    currents, and `e` contains edge voltages. With function-based resistances,
+    the solver adds resistor currents; a custom Jacobian should use
+    [`State::unknowns_to_edges`] for the augmented transformation instead.
      */
     pub fn unknowns_to_edge_voltage(&self) -> MatrixView<'_> {
         MatrixView::new(
@@ -346,7 +534,9 @@ impl NodalAnalysis {
     /**
     Returns the number of nodes in the network.
 
-    The equation system size is equal to this number minus one.
+    The constant-resistance system has this number minus one node-potential
+    unknowns, plus one current per voltage source. Function-based resistances
+    add one current unknown per resistor.
 
     # Examples
 

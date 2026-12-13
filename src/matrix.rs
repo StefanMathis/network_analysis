@@ -49,7 +49,7 @@ ascending order within each column. [`MatrixView::iter`] follows the same
 column-major order. Each column is contiguous, but no guarantee is made that
 adjacent columns are contiguous in memory.
 
-# Example
+# Examples
 
 ```
 use network_analysis::MatrixView;
@@ -90,7 +90,7 @@ impl<'a> MatrixView<'a> {
 
     Returns `None` if the slice length is not exactly `nrows * ncols`.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -126,7 +126,7 @@ impl<'a> MatrixView<'a> {
 
     Returns `None` if `column_stride < nrows` or the slice is too short.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -181,7 +181,7 @@ impl<'a> MatrixView<'a> {
     /**
     Returns the number of rows.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -199,7 +199,7 @@ impl<'a> MatrixView<'a> {
     /**
     Returns the number of columns.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -217,7 +217,7 @@ impl<'a> MatrixView<'a> {
     /**
     Returns the matrix dimensions as `(rows, columns)`.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -236,7 +236,7 @@ impl<'a> MatrixView<'a> {
     Returns a reference to the element at `(row, column)`, or `None` if the
     index is out of bounds.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -265,7 +265,7 @@ impl<'a> MatrixView<'a> {
 
     Panics if `col >= self.ncols()`.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -291,7 +291,7 @@ impl<'a> MatrixView<'a> {
     Each item is a contiguous slice containing the rows of one column. Adjacent
     slices are not guaranteed to be contiguous with one another.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -311,7 +311,7 @@ impl<'a> MatrixView<'a> {
     /**
     Iterates over all elements in column-major order.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -335,7 +335,7 @@ impl<'a> MatrixView<'a> {
     [`MatrixView::columns`]. Parallel collection therefore preserves the column
     order.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixView;
@@ -377,7 +377,7 @@ ascending order within each column. [`MatrixViewMut::iter_mut`] follows the same
 column-major order. Each column is contiguous, but no guarantee is made that
 adjacent columns are contiguous in memory.
 
-# Example
+# Examples
 
 ```
 use network_analysis::MatrixViewMut;
@@ -409,7 +409,7 @@ impl<'a> MatrixViewMut<'a> {
 
     Returns `None` if the slice length is not exactly `nrows * ncols`.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -447,7 +447,7 @@ impl<'a> MatrixViewMut<'a> {
 
     Returns `None` if `column_stride < nrows` or the slice is too short.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -497,7 +497,7 @@ impl<'a> MatrixViewMut<'a> {
     /**
     Returns the number of rows.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -516,7 +516,7 @@ impl<'a> MatrixViewMut<'a> {
     /**
     Returns the number of columns.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -535,7 +535,7 @@ impl<'a> MatrixViewMut<'a> {
     /**
     Returns the matrix dimensions as `(rows, columns)`.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -555,7 +555,7 @@ impl<'a> MatrixViewMut<'a> {
     Returns a mutable reference to the element at `(row, column)`, or `None` if
     the index is out of bounds.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -585,7 +585,7 @@ impl<'a> MatrixViewMut<'a> {
 
     Panics if `col >= self.ncols()`.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -612,7 +612,7 @@ impl<'a> MatrixViewMut<'a> {
     Each item is a contiguous slice containing the rows of one column. Adjacent
     slices are not guaranteed to be contiguous with one another.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -639,7 +639,7 @@ impl<'a> MatrixViewMut<'a> {
     /**
     Iterates mutably over all elements in column-major order.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -665,7 +665,7 @@ impl<'a> MatrixViewMut<'a> {
 
     Padding and trailing elements outside the matrix shape are not modified.
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -691,7 +691,7 @@ impl<'a> MatrixViewMut<'a> {
     The iterator is indexed and yields columns in the same order as
     [`MatrixViewMut::columns_mut`].
 
-    # Example
+    # Examples
 
     ```
     use network_analysis::MatrixViewMut;
@@ -789,10 +789,6 @@ impl<T: Clone> Matrix<T> {
 }
 
 impl Matrix<f64> {
-    pub(crate) fn scale_mut(&mut self, scale: f64) {
-        self.values.iter_mut().for_each(|value| *value *= scale);
-    }
-
     pub(crate) fn par_columns_mut(
         &mut self,
     ) -> impl IndexedParallelIterator<Item = &mut [f64]> + '_ {

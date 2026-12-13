@@ -34,9 +34,12 @@ In comparison to the closely related
 [nodal analysis](<https://en.wikipedia.org/wiki/Nodal_analysis>) method, which
 is available via the [`NodalAnalysis`](crate::nodal_analysis::NodalAnalysis)
 struct, mesh analysis is especially well suited for networks with many nodes and
-few loops (i.e. many elements in serial) or with many voltage sources. The
-number of equations is equal to the number of meshes
-([`MeshAnalysis::mesh_count`]).
+few loops (i.e. many elements in serial) or with many voltage sources. With
+constant resistances, the number of equations is equal to the number of meshes
+([`MeshAnalysis::mesh_count`]). With function-based resistances, one resistor
+voltage unknown and one constitutive equation are added per resistor. This
+ensures that voltage-dependent resistance laws see the voltage of the same
+trial state. See [`State::unknowns`] for the ordering of these unknowns.
 
 # Examples
 
@@ -63,6 +66,7 @@ pub struct MeshAnalysis {
 
     // Buffer storage
     buf: Buffer,
+    augmented: Option<AugmentedMeshAnalysis>,
 }
 
 impl NetworkAnalysis for MeshAnalysis {
@@ -103,6 +107,7 @@ impl NetworkAnalysis for MeshAnalysis {
             unknowns_to_edge_currents,
             resistance_coupling,
             buf: Buffer::new(edge_count, mesh_count),
+            augmented: None,
         }
     }
 
@@ -116,16 +121,38 @@ impl NetworkAnalysis for MeshAnalysis {
         jacobian: Option<&mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError> {
-        NetworkAnalysisPriv::solve(
-            self,
-            resistances,
-            current_exc,
-            voltage_src,
-            initial_edge_resistances,
-            initial_edge_currents,
-            jacobian,
-            config,
-        )
+        if resistances.is_const() {
+            NetworkAnalysisPriv::solve(
+                self,
+                resistances,
+                current_exc,
+                voltage_src,
+                initial_edge_resistances,
+                initial_edge_currents,
+                jacobian,
+                config,
+            )
+        } else {
+            let augmented = self.augmented.get_or_insert_with(|| {
+                AugmentedMeshAnalysis::new(
+                    &self.edge_to_mesh,
+                    &self.unknowns_to_edge_currents,
+                    &self.network_excitation,
+                    &self.edge_types,
+                    self.current_equation_count,
+                )
+            });
+            NetworkAnalysisPriv::solve(
+                augmented,
+                resistances,
+                current_exc,
+                voltage_src,
+                initial_edge_resistances,
+                initial_edge_currents,
+                jacobian,
+                config,
+            )
+        }
     }
 
     fn edge_types(&self) -> &[Type] {
@@ -134,6 +161,14 @@ impl NetworkAnalysis for MeshAnalysis {
 }
 
 impl NetworkAnalysisPriv for MeshAnalysis {
+    fn refresh_after_resistances(&mut self, threshold: usize) {
+        self.calculate_edge_currents_and_voltages(threshold);
+    }
+
+    fn method(&self) -> AnalysisMethod {
+        AnalysisMethod::Mesh
+    }
+
     fn current_equation_count(&self) -> usize {
         self.current_equation_count
     }
@@ -228,6 +263,159 @@ impl NetworkAnalysisPriv for MeshAnalysis {
     }
 }
 
+/// Mesh KVL with explicit resistor voltages and one constitutive law per resistor.
+#[derive(Debug, Clone)]
+struct AugmentedMeshAnalysis {
+    network_excitation: NetworkExcitation,
+    coefficient_matrix: CoefficientMatrix,
+    edge_to_mesh: Matrix<f64>,
+    unknowns_to_edge_currents: Matrix<f64>,
+    resistance_coupling: std::sync::Arc<ResistanceCoupling>,
+    edge_types: Vec<Type>,
+    current_equation_count: usize,
+    mesh_count: usize,
+    buf: Buffer,
+}
+
+impl AugmentedMeshAnalysis {
+    fn new(
+        edge_to_mesh: &Matrix<f64>,
+        unknowns_to_edge_currents: &Matrix<f64>,
+        excitation: &NetworkExcitation,
+        edge_types: &[Type],
+        current_equation_count: usize,
+    ) -> Self {
+        let mesh_count = edge_to_mesh.nrows();
+        let edge_count = edge_types.len();
+        let resistor_edges: Vec<_> = edge_types
+            .iter()
+            .enumerate()
+            .filter_map(|(edge, kind)| (*kind == Type::Resistance).then_some(edge))
+            .collect();
+        let dimension = mesh_count + resistor_edges.len();
+        let mut matrix = Matrix::repeat(dimension, dimension, 0.0);
+        for row in 0..current_equation_count {
+            matrix[(row, row)] = 1.0;
+        }
+        let mut coupling = ResistanceCoupling::new(dimension, dimension, edge_count, mesh_count);
+        for (resistor, &edge) in resistor_edges.iter().enumerate() {
+            let row = mesh_count + resistor;
+            matrix[(row, row)] = 1.0;
+            for mesh in current_equation_count..mesh_count {
+                matrix[(mesh, row)] = edge_to_mesh[(mesh, edge)];
+            }
+            for mesh in 0..mesh_count {
+                coupling.entry_mut(row, mesh)[edge] = -unknowns_to_edge_currents[(edge, mesh)];
+            }
+        }
+        let coefficient_matrix = CoefficientMatrix::new(matrix, coupling);
+        let resistance_coupling =
+            std::sync::Arc::clone(coefficient_matrix.edge_to_network_resistance_arc());
+        let mut conversion = Matrix::repeat(dimension, edge_count, 0.0);
+        for col in 0..edge_count {
+            for row in 0..mesh_count {
+                conversion[(row, col)] = excitation.conversion()[(row, col)];
+            }
+        }
+        let mut edge_currents = Matrix::repeat(edge_count, dimension, 0.0);
+        for col in 0..mesh_count {
+            for row in 0..edge_count {
+                edge_currents[(row, col)] = unknowns_to_edge_currents[(row, col)];
+            }
+        }
+        Self {
+            network_excitation: NetworkExcitation::new(conversion),
+            coefficient_matrix,
+            edge_to_mesh: edge_to_mesh.clone(),
+            unknowns_to_edge_currents: edge_currents,
+            resistance_coupling,
+            edge_types: edge_types.to_vec(),
+            current_equation_count,
+            mesh_count,
+            buf: Buffer::new(edge_count, dimension),
+        }
+    }
+}
+
+impl NetworkAnalysisPriv for AugmentedMeshAnalysis {
+    fn method(&self) -> AnalysisMethod {
+        AnalysisMethod::Mesh
+    }
+
+    fn current_equation_count(&self) -> usize {
+        self.current_equation_count
+    }
+
+    fn calculate_edge_currents_and_voltages(&mut self, threshold: usize) {
+        crate::linalg::gemv(
+            &mut self.buf.edge_currents,
+            &self.unknowns_to_edge_currents,
+            &self.buf.x,
+            threshold,
+        );
+        let mut resistor = 0;
+        for (edge, kind) in self.edge_types.iter().enumerate() {
+            self.buf.edge_voltages[edge] = match kind {
+                Type::Resistance => {
+                    let voltage = self.buf.x[self.mesh_count + resistor];
+                    resistor += 1;
+                    voltage
+                }
+                Type::Voltage => -self.network_excitation.edges()[edge],
+                Type::Current => 0.0,
+            };
+        }
+        // Current-source voltages compensate the other voltage drops in
+        // each current-source mesh, using the same edge orientation as KVL.
+        for mesh in self.edge_to_mesh.row_iter() {
+            let mut current_source = None;
+            let mut voltage_sum = 0.0;
+            for (edge, (&coupling, kind)) in mesh.iter().zip(&self.edge_types).enumerate() {
+                if *kind == Type::Current && coupling != 0.0 {
+                    current_source = Some((edge, coupling));
+                } else {
+                    voltage_sum += coupling * self.buf.edge_voltages[edge];
+                }
+            }
+            if let Some((edge, coupling)) = current_source {
+                self.buf.edge_voltages[edge] = -coupling * voltage_sum;
+            }
+        }
+    }
+
+    fn split_mut(
+        &mut self,
+    ) -> (
+        &mut NetworkExcitation,
+        &mut CoefficientMatrix,
+        &Matrix<f64>,
+        &Matrix<f64>,
+        &ResistanceCoupling,
+        &[Type],
+        &mut Buffer,
+    ) {
+        (
+            &mut self.network_excitation,
+            &mut self.coefficient_matrix,
+            &self.edge_to_mesh,
+            &self.unknowns_to_edge_currents,
+            &self.resistance_coupling,
+            &self.edge_types,
+            &mut self.buf,
+        )
+    }
+
+    fn prepare_coefficient_values(edge_types: &[Type], resistances: &[f64], output: &mut [f64]) {
+        for ((value, resistance), kind) in output.iter_mut().zip(resistances).zip(edge_types) {
+            *value = if *kind == Type::Resistance {
+                *resistance
+            } else {
+                0.0
+            };
+        }
+    }
+}
+
 impl MeshAnalysis {
     /**
     Returns a matrix describing the coupling between the meshes and the equation
@@ -268,6 +456,11 @@ impl MeshAnalysis {
 
     This means that the system matrix columns for meshes containing a current
     source contains only zeros. For further explanation, see \[1\], p. 62ff.
+
+    This matrix describes the constant-resistance formulation. With
+    function-based resistances, the solver augments the system with explicit
+    resistor voltages; [`State::resistance_coupling`] provides the coupling
+    for the augmented system to custom Jacobian callbacks.
 
     # Examples
 
@@ -334,13 +527,14 @@ impl MeshAnalysis {
     Returns a conversion matrix from mesh to edge currents. This function is
     mainly meant to be used in custom Jacobian implementations.
 
-    As explained in the docstring of [`State`], a custom Jacobian function
-    receives the mesh currents as an input argument. The matrix provided by this
-    function can then be used to calculate the edge currents via matrix
-    multiplication:
+    In the constant-resistance system, the matrix maps mesh currents to edge
+    currents by matrix multiplication:
 
     `C * m = e`, where `C` is this matrix, `m` is the mesh current vector and
-    `e` is the edge current vector.
+    `e` is the edge current vector. With function-based resistances, the
+    augmented unknowns also include resistor voltages. Custom Jacobians
+    should use [`State::unknowns_to_edges`] for the corresponding matrix,
+    whose resistor-voltage columns are zero.
      */
     pub fn unknowns_to_edge_currents(&self) -> MatrixView<'_> {
         MatrixView::new(

@@ -11,9 +11,12 @@
 [`Resistances`]: crate::shared::Resistances
 [`Solution`]: crate::shared::Solution
 [`SolverConfig`]: crate::shared::SolverConfig
+[`SolverAlgorithm`]: crate::SolverAlgorithm
+[`SourceStepping`]: crate::SourceStepping
 [`Type`]: crate::network::Type
 
-A solver for nonlinear networks based on the mesh and nodal analysis methods.
+A solver for linear and nonlinear networks based on the mesh and nodal analysis
+methods.
 
  */
 #![cfg_attr(feature = "doc-images",
@@ -37,10 +40,12 @@ pub mod mesh_analysis;
 pub mod network;
 pub mod nodal_analysis;
 pub mod shared;
+mod solver;
 
 pub use matrix::{MatrixView, MatrixViewMut};
 pub use mesh_analysis::*;
 pub use network::*;
 pub use nodal_analysis::*;
 pub use shared::*;
+pub use solver::*;
 pub use std::marker::PhantomData;

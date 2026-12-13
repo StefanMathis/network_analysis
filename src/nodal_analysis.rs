@@ -5,7 +5,7 @@ This module revolves around the [`NodalAnalysis`] struct which implements the
 [`NetworkAnalysis`] trait. See the struct documentation for details.
 */
 
-use na::DMatrix;
+use crate::matrix::Matrix;
 use petgraph::visit::EdgeRef;
 
 use crate::MatrixView;
@@ -58,8 +58,8 @@ pub struct NodalAnalysis {
     coefficient_matrix: CoefficientMatrix,
 
     // Coupling matrices
-    edge_to_node: DMatrix<f64>, // Each row corresponds to a node equation
-    unknowns_to_edge_voltage: DMatrix<f64>,
+    edge_to_node: Matrix<f64>, // Each row corresponds to a node equation
+    unknowns_to_edge_voltage: Matrix<f64>,
     resistance_coupling: std::sync::Arc<ResistanceCoupling>,
     zero_potential_node: usize,
     edge_types: Vec<Type>,
@@ -129,11 +129,14 @@ impl NetworkAnalysis for NodalAnalysis {
 }
 
 impl NetworkAnalysisPriv for NodalAnalysis {
-    fn calculate_edge_currents_and_voltages(&mut self) {
+    fn calculate_edge_currents_and_voltages(&mut self, threshold: usize) {
         // Edge voltages
-        self.buf
-            .edge_voltages
-            .gemm(1.0, &self.unknowns_to_edge_voltage, &self.buf.x, 0.0);
+        crate::linalg::gemv(
+            &mut self.buf.edge_voltages,
+            &self.unknowns_to_edge_voltage,
+            &self.buf.x,
+            threshold,
+        );
 
         // ===================================================================
         // Edge Currents
@@ -175,8 +178,8 @@ impl NetworkAnalysisPriv for NodalAnalysis {
     ) -> (
         &'a mut NetworkExcitation,
         &'a mut CoefficientMatrix,
-        &'a DMatrix<f64>,
-        &'a DMatrix<f64>,
+        &'a Matrix<f64>,
+        &'a Matrix<f64>,
         &'a ResistanceCoupling,
         &'a [Type],
         &'a mut Buffer,
@@ -192,10 +195,16 @@ impl NetworkAnalysisPriv for NodalAnalysis {
         );
     }
 
-    fn combine_resistance_and_coupling(edge: f64, coupling: f64) -> f64 {
-        // Branchless algorithm to avoid dividing by zero
-        let corrected_edge = (coupling == 0.0) as u8 as f64 + edge;
-        coupling / corrected_edge
+    fn prepare_coefficient_values(edge_types: &[Type], resistances: &[f64], output: &mut [f64]) {
+        for ((conductance, resistance), edge_type) in
+            output.iter_mut().zip(resistances).zip(edge_types)
+        {
+            *conductance = if *edge_type == Type::Resistance {
+                1.0 / resistance
+            } else {
+                0.0
+            };
+        }
     }
 }
 
@@ -413,7 +422,7 @@ Determine the coupling between all edges of the given network and the nodes.
 See [`NodalAnalysis::edge_to_node`]. The matrix elements are f64 since this
 removes the need for type conversions.
  */
-fn coupling_edge_to_node(network: &Network) -> (DMatrix<f64>, usize) {
+fn coupling_edge_to_node(network: &Network) -> (Matrix<f64>, usize) {
     // Find the node with the most edges
     let mut node_iterator = network.graph().node_indices();
     let mut zero_potential_node = node_iterator.next().expect("must have at least one node");
@@ -426,7 +435,7 @@ fn coupling_edge_to_node(network: &Network) -> (DMatrix<f64>, usize) {
         }
     }
 
-    let mut edge_to_node: DMatrix<f64> = DMatrix::repeat(
+    let mut edge_to_node: Matrix<f64> = Matrix::repeat(
         network.graph().node_count() - 1,
         network.graph().edge_count(),
         0.0,
@@ -454,11 +463,8 @@ fn coupling_edge_to_node(network: &Network) -> (DMatrix<f64>, usize) {
     return (edge_to_node, zero_potential_node.index());
 }
 
-fn coupling_unknowns_to_edge_voltage(
-    network: &Network,
-    edge_to_node: &DMatrix<f64>,
-) -> DMatrix<f64> {
-    let mut coupling_matrix = DMatrix::repeat(
+fn coupling_unknowns_to_edge_voltage(network: &Network, edge_to_node: &Matrix<f64>) -> Matrix<f64> {
+    let mut coupling_matrix = Matrix::repeat(
         edge_to_node.ncols(),
         network.voltage_source_count() + edge_to_node.nrows(),
         0.0,
@@ -484,12 +490,12 @@ corresponding system matrix element.
  */
 fn coupling_edge_to_node_resistance(
     network: &Network,
-    edge_to_node: &DMatrix<f64>,
-) -> DMatrix<Vec<f64>> {
+    edge_to_node: &Matrix<f64>,
+) -> ResistanceCoupling {
     let node_equations = edge_to_node.nrows();
     let nedges = edge_to_node.ncols();
-    let mut edge_to_node_resistance: DMatrix<Vec<f64>> =
-        DMatrix::repeat(node_equations, node_equations, vec![0.0; nedges]);
+    let mut edge_to_node_resistance =
+        ResistanceCoupling::new(node_equations, node_equations, nedges, 0);
 
     for row in 0..node_equations {
         for col in 0..node_equations {
@@ -501,10 +507,10 @@ fn coupling_edge_to_node_resistance(
                 {
                     if row == col {
                         // Diagonal
-                        edge_to_node_resistance[(row, col)][edge_idx] = 1.0;
+                        edge_to_node_resistance.entry_mut(row, col)[edge_idx] = 1.0;
                     } else {
                         // Off-diagonal
-                        edge_to_node_resistance[(row, col)][edge_idx] = -1.0;
+                        edge_to_node_resistance.entry_mut(row, col)[edge_idx] = -1.0;
                     }
                 }
             }
@@ -524,24 +530,21 @@ is the value of the source and each resistance value is set to zero. For
 example, for a network with 7 elements and sources at 0 (value = 3.4) and 5
 (value = -1.5), the excitation vector is: [3.4; 0; 0; 0; 0; -1.5; 0].
  */
-fn coupling_excitation_edge_to_node(
-    network: &Network,
-    edge_to_node: &DMatrix<f64>,
-) -> DMatrix<f64> {
+fn coupling_excitation_edge_to_node(network: &Network, edge_to_node: &Matrix<f64>) -> Matrix<f64> {
     let edge_count = network.graph().edge_count();
     let nodal_equations = network.graph().node_count() - 1;
 
-    let mut c = DMatrix::repeat(
+    let mut c = Matrix::repeat(
         network.voltage_source_count() + nodal_equations,
         edge_count,
         0.0,
     );
 
     // Add the current source coupling
-    for (mut row_c, row_m) in c.row_iter_mut().zip(edge_to_node.row_iter()) {
+    for row in 0..edge_to_node.nrows() {
         for edge in network.graph().edge_references() {
             if *edge.weight() == Type::Current {
-                row_c[edge.id().index()] = row_m[edge.id().index()];
+                c[(row, edge.id().index())] = edge_to_node[(row, edge.id().index())];
             }
         }
     }
@@ -578,13 +581,10 @@ connected to node k, then the element (i,k) in the B matrix is a 1. If the
 negative terminal of the ith voltage source is connected to node k, then the
 element (i,k) in the B matrix is a -1. All other elements of the B matrix are 0
  */
-fn coupling_voltage_source_to_system(
-    network: &Network,
-    edge_to_node: &DMatrix<f64>,
-) -> DMatrix<f64> {
+fn coupling_voltage_source_to_system(network: &Network, edge_to_node: &Matrix<f64>) -> Matrix<f64> {
     // Preallocate coupling matrix
     let number_voltage_sources = network.voltage_source_count();
-    let mut coupling_matrix = DMatrix::repeat(edge_to_node.nrows(), number_voltage_sources, 0.0);
+    let mut coupling_matrix = Matrix::repeat(edge_to_node.nrows(), number_voltage_sources, 0.0);
 
     /*
     From https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html:
@@ -624,12 +624,12 @@ described in https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html:
   sources are considered).
 * The D matrix is m×m and is zero if only independent sources are considered.
 */
-fn initialize_system_matrix(network: &Network, edge_to_node: &DMatrix<f64>) -> DMatrix<f64> {
+fn initialize_system_matrix(network: &Network, edge_to_node: &Matrix<f64>) -> Matrix<f64> {
     let mat_b = coupling_voltage_source_to_system(network, edge_to_node);
     let num_voltage_sources = mat_b.ncols();
     let num_node_eq = edge_to_node.nrows();
     let dim = num_voltage_sources + num_node_eq;
-    let mut system_matrix = DMatrix::repeat(dim, dim, 0.0);
+    let mut system_matrix = Matrix::repeat(dim, dim, 0.0);
 
     // Add the B matrix (https://lpsa.swarthmore.edu/Systems/Electrical/mna/MNA3.html#B_matrix)
     for row in 0..mat_b.nrows() {

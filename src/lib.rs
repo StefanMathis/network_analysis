@@ -28,17 +28,17 @@ doc = ::embed_doc_image::embed_image!("graph_terminology.svg", "docs/img/graph_t
 #![doc = include_str!("../docs/main.md")]
 #![deny(missing_docs)]
 
-extern crate nalgebra as na;
 extern crate petgraph;
 
 mod finite_diff;
-mod matrix_view;
+mod linalg;
+mod matrix;
 pub mod mesh_analysis;
 pub mod network;
 pub mod nodal_analysis;
 pub mod shared;
 
-pub use matrix_view::{MatrixView, MatrixViewMut};
+pub use matrix::{MatrixView, MatrixViewMut};
 pub use mesh_analysis::*;
 pub use network::*;
 pub use nodal_analysis::*;

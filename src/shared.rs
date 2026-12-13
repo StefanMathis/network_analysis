@@ -14,10 +14,10 @@ This module contains the following elements:
   [`CurrentSources`] and [`VoltageSources`].
 */
 
+use crate::matrix::Matrix;
 use crate::{MatrixView, MatrixViewMut};
 use crate::{Type, finite_diff::central_jacobian, network::Network};
 use approx::ulps_eq;
-use na::{DMatrix, DVector};
 use rayon::prelude::*;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -596,7 +596,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
     /**
     Calculates the edge currents and voltages from the network solution.
     */
-    fn calculate_edge_currents_and_voltages(&mut self);
+    fn calculate_edge_currents_and_voltages(&mut self, threshold: usize);
 
     /**
     Provides access to internals of the [`MeshAnalysis`] and [`NodalAnalysis`].
@@ -606,18 +606,14 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
     ) -> (
         &'a mut NetworkExcitation,
         &'a mut CoefficientMatrix,
-        &'a DMatrix<f64>,
-        &'a DMatrix<f64>,
+        &'a Matrix<f64>,
+        &'a Matrix<f64>,
         &'a ResistanceCoupling,
         &'a [Type],
         &'a mut Buffer,
     );
 
-    /**
-    Combines resistance and edge coupling to either resistance or conductance
-    (depending on the analysis type).
-     */
-    fn combine_resistance_and_coupling(edge: f64, coupling: f64) -> f64;
+    fn prepare_coefficient_values(edge_types: &[Type], resistances: &[f64], output: &mut [f64]);
 
     fn solve<'a>(
         &'a mut self,
@@ -640,7 +636,12 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
 
             // Reset the cached excitation and unknown buffers
             buf.x.iter_mut().for_each(|val| *val = 0.0);
-            network_excitation.init_solve(&current_src, &voltage_src, edge_types);
+            network_excitation.init_solve(
+                &current_src,
+                &voltage_src,
+                edge_types,
+                config.parallelism.matrix_vector_product,
+            );
 
             // Initialize the edge currents
             if let Some(slice) = initial_edge_currents {
@@ -660,7 +661,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
             }
         }
 
-        self.calculate_edge_currents_and_voltages();
+        self.calculate_edge_currents_and_voltages(config.parallelism.matrix_vector_product);
 
         // Limit scope of split_mut borrows.
         {
@@ -695,7 +696,12 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                 });
             }
 
-            coefficient_matrix.calculate::<Self>(buf.edge_resistances.as_slice());
+            Self::prepare_coefficient_values(
+                edge_types,
+                &buf.edge_resistances,
+                &mut buf.coefficient_values,
+            );
+            coefficient_matrix.calculate(&buf.coefficient_values, config.parallelism);
 
             network_excitation.calculate(
                 buf.edge_currents.as_slice(),
@@ -703,6 +709,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                 &current_src,
                 &voltage_src,
                 edge_types,
+                config.parallelism.matrix_vector_product,
             );
 
             // Block 2: Solve for the mesh current vector
@@ -711,17 +718,12 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                 .as_mut_slice()
                 .copy_from_slice(network_excitation.network().as_slice());
 
-            // Perform a factorization into the buffer
-            let mut buffer = buf.coefficients.take().expect("Buffer must not be empty");
-            buffer
+            buf.jac
                 .as_mut_slice()
                 .copy_from_slice(coefficient_matrix.coefficient_matrix().as_slice());
-
-            let lu = buffer.lu();
-            lu.solve_mut(&mut buf.x);
-
-            // Repopulate the buffer
-            let _ = buf.coefficients.insert(lu.l_unpack());
+            if !crate::linalg::solve(&mut buf.lu, &mut buf.jac, &mut buf.x, config.parallelism) {
+                return Err(SolveError::SingularJacobian);
+            }
 
             // Block 3: Store initial resistances values for the "-1" iteration
             buf.edge_resistances_prev
@@ -734,7 +736,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
 
         while iter_count < config.maxiter {
             // Block 4: Calculate edge current from mesh current
-            self.calculate_edge_currents_and_voltages();
+            self.calculate_edge_currents_and_voltages(config.parallelism.matrix_vector_product);
 
             // Limit scope of split_mut borrows.
             {
@@ -769,7 +771,12 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                         edge_voltages: buf.edge_voltages.as_slice(),
                         edge_currents: buf.edge_currents.as_slice(),
                     });
-                    coefficient_matrix.calculate::<Self>(buf.edge_resistances.as_slice())
+                    Self::prepare_coefficient_values(
+                        edge_types,
+                        &buf.edge_resistances,
+                        &mut buf.coefficient_values,
+                    );
+                    coefficient_matrix.calculate(&buf.coefficient_values, config.parallelism)
                 } else {
                     coefficient_matrix.coefficient_matrix()
                 };
@@ -780,13 +787,19 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                     &current_src,
                     &voltage_src,
                     edge_types,
+                    config.parallelism.matrix_vector_product,
                 );
 
                 // Calculate the residual error f(x) = A*x - b (iteration finishes if this value is zero)
                 // ======================================================================================
 
                 // Calculate = A*x
-                buf.f_x.gemm(1.0, coefficient_matrix, &buf.x, 0.0);
+                crate::linalg::gemv(
+                    &mut buf.f_x,
+                    coefficient_matrix,
+                    &buf.x,
+                    config.parallelism.matrix_vector_product,
+                );
 
                 // Calculate (A*x) - b
                 buf.f_x
@@ -855,8 +868,12 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                         // x is the x vector and b is the b vector.
                         let jac_function = |f_x: &mut [f64], x: &[f64]| {
                             buf.x_for_jac.as_mut_slice().copy_from_slice(x);
-                            buf.f_x_for_jac
-                                .gemm(1.0, coefficient_matrix, &buf.x_for_jac, 0.0);
+                            crate::linalg::gemv(
+                                &mut buf.f_x_for_jac,
+                                coefficient_matrix,
+                                &buf.x_for_jac,
+                                config.parallelism.matrix_vector_product,
+                            );
 
                             f_x.iter_mut()
                                 .zip(buf.f_x_for_jac.iter())
@@ -887,14 +904,14 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                 }
 
                 // Calculate f(x) / f'(x) into self.f_x
-                let mut buffer = buf.coefficients.take().expect("Buffer must not be empty");
-                buffer.as_mut_slice().copy_from_slice(buf.jac.as_slice());
-
-                let lu = buffer.lu();
-                lu.solve_mut(&mut buf.f_x);
-
-                // Repopulate the buffer
-                let _ = buf.coefficients.insert(lu.l_unpack());
+                if !crate::linalg::solve(
+                    &mut buf.lu,
+                    &mut buf.jac,
+                    &mut buf.f_x,
+                    config.parallelism,
+                ) {
+                    return Err(SolveError::SingularJacobian);
+                }
 
                 // Update x_n+1 = x_n - f(x) / f'(x)
                 buf.x
@@ -973,6 +990,63 @@ pub struct SolverConfig {
     Mathematics 183 (2023) 157-172.
      */
     pub dampening: f64,
+    /// Work thresholds controlling when solver-owned operations use parallelism.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub parallelism: ParallelismThresholds,
+}
+
+/// Work thresholds for parallel linear algebra operations.
+///
+/// Each operation runs sequentially below its threshold and may use parallel
+/// execution at or above it. A threshold of `0` always permits parallelism;
+/// `usize::MAX` disables it. Equation-count thresholds apply to factorization
+/// and triangular solves; element-count thresholds apply to matrix-vector
+/// products and coefficient assembly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct ParallelismThresholds {
+    /// Minimum equation count for parallel LU factorization.
+    pub lu_factorization: usize,
+    /// Minimum equation count for parallel LU solve.
+    pub lu_solve: usize,
+    /// Minimum number of matrix elements for parallel matrix-vector products.
+    pub matrix_vector_product: usize,
+    /// Minimum coupling coefficient count for parallel coefficient assembly.
+    pub coefficient_assembly: usize,
+}
+
+impl ParallelismThresholds {
+    /// Thresholds that keep solver-owned operations sequential.
+    pub const fn sequential() -> Self {
+        Self {
+            lu_factorization: usize::MAX,
+            lu_solve: usize::MAX,
+            matrix_vector_product: usize::MAX,
+            coefficient_assembly: usize::MAX,
+        }
+    }
+
+    /// Thresholds that permit parallel execution for every operation.
+    pub const fn parallel() -> Self {
+        Self {
+            lu_factorization: 0,
+            lu_solve: 0,
+            matrix_vector_product: 0,
+            coefficient_assembly: 0,
+        }
+    }
+}
+
+impl Default for ParallelismThresholds {
+    fn default() -> Self {
+        Self {
+            lu_factorization: 128,
+            lu_solve: 256,
+            matrix_vector_product: 16_384,
+            coefficient_assembly: 1_000_000,
+        }
+    }
 }
 
 impl SolverConfig {
@@ -1005,6 +1079,7 @@ impl Default for SolverConfig {
             maxiter: 200,
             finite_difference_stepwidth: std::f64::EPSILON.sqrt(),
             dampening: 1.0,
+            parallelism: ParallelismThresholds::default(),
         }
     }
 }
@@ -1352,6 +1427,11 @@ default, the network solver uses a finite differences approximation of the
 Jacobian, but providing an analytical calculation method function can return
 better results with regards to the number of iterations needed.
 
+The mutable Jacobian view passed to a custom callback has unspecified initial
+contents. The callback must assign every element, including zeros, and must not
+rely on values from a previous iteration. The solver may reuse this storage for
+linear algebra operations.
+
 The following example shows how to write a custom Jacobian calculation function.
 ```
 use approx; // Needed for result assertion
@@ -1545,16 +1625,45 @@ impl<'a> State<'a> {
     }
 }
 
-/// Edge-wise coupling coefficients indexed as a two-dimensional matrix.
-///
-/// Each matrix entry is a slice containing one coefficient per edge. Iteration
-/// visits entries in column-major order.
+/**
+Edge-wise coupling coefficients indexed by a two-dimensional matrix.
+
+Each logical entry `(row, column)` is a slice indexed by network edge. Its
+values are dimensionless coefficients used to assemble the network system
+matrix. Entries and `iter()` are ordered column-major; coefficients within
+each entry are in edge-index order.
+
+An empty slice means that an entry has no resistance-dependent contribution.
+It is distinct from a populated slice containing only zeros. In mesh analysis,
+the leading rows for current-source meshes are empty. Other rows, including
+entries whose coefficients happen to be zero, have one coefficient per edge.
+
+The implementation stores populated entries in one flat allocation, ordered
+by column, then populated row, then edge. Leading empty rows are implicit and
+therefore consume no storage. This layout reduces allocation overhead and
+keeps each entry's edge coefficients contiguous.
+
+For example, a 3-by-2 matrix with four edges per populated entry and one
+leading empty row has the logical form:
+
+```text
+             column 0     column 1
+row 0           []           []
+row 1        [a,b,c,d]    [i,j,k,l]
+row 2        [e,f,g,h]    [m,n,o,p]
+```
+
+Its backing allocation is
+`[a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p]`.
+*/
 #[derive(Debug, Clone)]
 pub struct ResistanceCoupling {
-    entries: Vec<Vec<f64>>,
+    /// Coefficients stored by column, then row, then edge.
+    entries: Vec<f64>,
     nrows: usize,
     ncols: usize,
     edge_count: usize,
+    first_populated_row: usize,
 }
 
 impl ResistanceCoupling {
@@ -1572,31 +1681,52 @@ impl ResistanceCoupling {
     }
     /// Iterates over coefficient slices in column-major order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &[f64]> {
-        self.entries.iter().map(Vec::as_slice)
+        (0..self.nrows * self.ncols).map(move |index| self.entry_at_linear(index))
     }
     /// Returns the coefficient slice at `(row, column)`, or `None` if out of
     /// bounds.
     pub fn get(&self, row: usize, col: usize) -> Option<&[f64]> {
         if row < self.nrows && col < self.ncols {
-            self.entries.get(col * self.nrows + row).map(Vec::as_slice)
+            Some(self.entry_at_linear(col * self.nrows + row))
         } else {
             None
         }
     }
-}
 
-impl From<DMatrix<Vec<f64>>> for ResistanceCoupling {
-    fn from(matrix: DMatrix<Vec<f64>>) -> Self {
-        let nrows = matrix.nrows();
-        let ncols = matrix.ncols();
-        let entries: Vec<Vec<f64>> = matrix.iter().cloned().collect();
-        let edge_count = entries.iter().map(Vec::len).max().unwrap_or(0);
+    /// Create a flattened coupling matrix with `first_populated_row` empty rows.
+    pub(crate) fn new(
+        nrows: usize,
+        ncols: usize,
+        edge_count: usize,
+        first_populated_row: usize,
+    ) -> Self {
+        assert!(first_populated_row <= nrows);
+        let entries = vec![0.0; (nrows - first_populated_row) * ncols * edge_count];
         Self {
+            entries,
             nrows,
             ncols,
-            entries,
             edge_count,
+            first_populated_row,
         }
+    }
+
+    pub(crate) fn entry_mut(&mut self, row: usize, col: usize) -> &mut [f64] {
+        assert!(row >= self.first_populated_row);
+        let populated_rows = self.nrows - self.first_populated_row;
+        let start = (col * populated_rows + row - self.first_populated_row) * self.edge_count;
+        &mut self.entries[start..start + self.edge_count]
+    }
+
+    fn entry_at_linear(&self, index: usize) -> &[f64] {
+        let row = index % self.nrows.max(1);
+        let col = index / self.nrows.max(1);
+        if row < self.first_populated_row {
+            return &[];
+        }
+        let populated_rows = self.nrows - self.first_populated_row;
+        let start = (col * populated_rows + row - self.first_populated_row) * self.edge_count;
+        &self.entries[start..start + self.edge_count]
     }
 }
 
@@ -1613,16 +1743,16 @@ Struct to calculate the coefficient / system matrix (the `A` in `A * x = b`).
  */
 #[derive(Debug, Clone)]
 pub(crate) struct CoefficientMatrix {
-    coefficient_matrix: DMatrix<f64>,
+    coefficient_matrix: Matrix<f64>,
     edge_to_network_resistance: Arc<ResistanceCoupling>,
 }
 
 impl CoefficientMatrix {
     pub(crate) fn new(
-        coefficient_matrix: DMatrix<f64>,
-        edge_to_network_resistance: impl Into<ResistanceCoupling>,
+        coefficient_matrix: Matrix<f64>,
+        edge_to_network_resistance: ResistanceCoupling,
     ) -> Self {
-        let edge_to_network_resistance = Arc::new(edge_to_network_resistance.into());
+        let edge_to_network_resistance = Arc::new(edge_to_network_resistance);
         assert!(coefficient_matrix.ncols() >= edge_to_network_resistance.ncols());
         assert!(coefficient_matrix.nrows() >= edge_to_network_resistance.nrows());
         return Self {
@@ -1637,25 +1767,45 @@ impl CoefficientMatrix {
 
     Returns `(edge_resistances, coefficient_matrix)`.
      */
-    pub(crate) fn calculate<T: NetworkAnalysisPriv>(
+    pub(crate) fn calculate(
         &mut self,
-        edge_resistances: &[f64],
-    ) -> &DMatrix<f64> {
-        for col in 0..self.edge_to_network_resistance.ncols() {
-            for row in 0..self.edge_to_network_resistance.nrows() {
-                // SAFETY: The validity of the indices has been varified in the constructor
-                let vec = &self.edge_to_network_resistance[(row, col)];
-                if !vec.is_empty() {
-                    let coeff = unsafe { self.coefficient_matrix.get_unchecked_mut((row, col)) };
-                    *coeff = vec
-                        .par_iter()
-                        .cloned()
-                        .zip(edge_resistances.par_iter().cloned())
-                        .map(|(coupling, value)| {
-                            T::combine_resistance_and_coupling(value, coupling)
-                        })
+        coefficient_values: &[f64],
+        thresholds: ParallelismThresholds,
+    ) -> &Matrix<f64> {
+        let coupling = &self.edge_to_network_resistance;
+        let rows = coupling.nrows();
+        let cols = coupling.ncols();
+        let work = rows
+            .saturating_mul(cols)
+            .saturating_mul(coupling.edge_count());
+        let calculate_column = |col: usize, column: &mut [f64]| {
+            for (row, coefficient) in column.iter_mut().take(rows).enumerate() {
+                let values = &coupling[(row, col)];
+                if !values.is_empty() {
+                    *coefficient = values
+                        .iter()
+                        .zip(coefficient_values)
+                        .map(|(coupling, value)| value * coupling)
                         .sum();
                 }
+            }
+        };
+        if work >= thresholds.coefficient_assembly {
+            self.coefficient_matrix
+                .par_columns_mut()
+                .take(cols)
+                .enumerate()
+                .for_each(|(col, column)| calculate_column(col, column));
+        } else {
+            let matrix_rows = self.coefficient_matrix.nrows().max(1);
+            for (col, column) in self
+                .coefficient_matrix
+                .as_mut_slice()
+                .chunks_mut(matrix_rows)
+                .take(cols)
+                .enumerate()
+            {
+                calculate_column(col, column);
             }
         }
         return &self.coefficient_matrix;
@@ -1665,7 +1815,7 @@ impl CoefficientMatrix {
         &self.edge_to_network_resistance
     }
 
-    pub(crate) fn coefficient_matrix(&self) -> &DMatrix<f64> {
+    pub(crate) fn coefficient_matrix(&self) -> &Matrix<f64> {
         return &self.coefficient_matrix;
     }
 }
@@ -1677,15 +1827,15 @@ excitation (the `b` in `A * x = b`).
 #[derive(Debug, Clone)]
 pub(crate) struct NetworkExcitation {
     constant: bool,
-    network: DVector<f64>,
-    edges: DVector<f64>,
-    conversion: DMatrix<f64>, // Convert from edge to network excitation
+    network: Vec<f64>,
+    edges: Vec<f64>,
+    conversion: Matrix<f64>, // Convert from edge to network excitation
 }
 
 impl NetworkExcitation {
-    pub(crate) fn new(conversion: DMatrix<f64>) -> Self {
-        let edges = DVector::repeat(conversion.ncols(), 0.0);
-        let network = DVector::repeat(conversion.nrows(), 0.0);
+    pub(crate) fn new(conversion: Matrix<f64>) -> Self {
+        let edges = vec![0.0; conversion.ncols()];
+        let network = vec![0.0; conversion.nrows()];
         return Self {
             constant: false,
             network,
@@ -1705,7 +1855,8 @@ impl NetworkExcitation {
         current_src: &CurrentSources,
         voltage_src: &VoltageSources,
         edge_types: &[Type],
-    ) -> &DVector<f64> {
+        threshold: usize,
+    ) -> &Vec<f64> {
         if self.constant {
             return &self.network;
         }
@@ -1737,7 +1888,7 @@ impl NetworkExcitation {
         }
 
         // Transform the edge excitation into the network excitation
-        self.network.gemm(1.0, &self.conversion, &self.edges, 0.0);
+        crate::linalg::gemv(&mut self.network, &self.conversion, &self.edges, threshold);
 
         return &self.network;
     }
@@ -1750,6 +1901,7 @@ impl NetworkExcitation {
         current_src: &CurrentSources,
         voltage_src: &VoltageSources,
         edge_types: &[Type],
+        threshold: usize,
     ) {
         // Reset the vectors from previous solve calls
         self.edges.iter_mut().for_each(|elem| *elem = 0.0);
@@ -1785,21 +1937,21 @@ impl NetworkExcitation {
             }
 
             // Transform the edge excitation into the mesh excitation
-            self.network.gemm(1.0, &self.conversion, &self.edges, 0.0);
+            crate::linalg::gemv(&mut self.network, &self.conversion, &self.edges, threshold);
         }
     }
 
     /**
     Returns the cached network excitation vector (the `b` in `A * x = b`).
      */
-    pub(crate) fn network(&self) -> &DVector<f64> {
+    pub(crate) fn network(&self) -> &Vec<f64> {
         return &self.network;
     }
 
     /**
     Returns the edgewise excitation (both current and voltage excitation).
      */
-    pub(crate) fn edges(&self) -> &DVector<f64> {
+    pub(crate) fn edges(&self) -> &Vec<f64> {
         return &self.edges;
     }
 }
@@ -1809,22 +1961,23 @@ Buffers needed for both mesh analysis and nodal analysis.
  */
 #[derive(Debug, Clone)]
 pub(crate) struct Buffer {
-    pub(crate) edge_resistances: DVector<f64>,
-    pub(crate) edge_resistances_prev: DVector<f64>,
+    pub(crate) edge_resistances: Vec<f64>,
+    pub(crate) edge_resistances_prev: Vec<f64>,
+    pub(crate) coefficient_values: Vec<f64>,
 
-    pub(crate) edge_currents: DVector<f64>,
-    pub(crate) edge_currents_prev: DVector<f64>,
+    pub(crate) edge_currents: Vec<f64>,
+    pub(crate) edge_currents_prev: Vec<f64>,
 
-    pub(crate) edge_voltages: DVector<f64>,
-    pub(crate) edge_voltages_prev: DVector<f64>,
+    pub(crate) edge_voltages: Vec<f64>,
+    pub(crate) edge_voltages_prev: Vec<f64>,
 
     // Buffers for network equation
-    pub(crate) x: DVector<f64>,
-    pub(crate) f_x: DVector<f64>,
-    pub(crate) x_for_jac: DVector<f64>,
-    pub(crate) f_x_for_jac: DVector<f64>,
-    pub(crate) jac: DMatrix<f64>,
-    pub(crate) coefficients: Option<DMatrix<f64>>,
+    pub(crate) x: Vec<f64>,
+    pub(crate) f_x: Vec<f64>,
+    pub(crate) x_for_jac: Vec<f64>,
+    pub(crate) f_x_for_jac: Vec<f64>,
+    pub(crate) jac: Matrix<f64>,
+    pub(crate) lu: crate::linalg::LuWorkspace,
 
     // Buffers for the calcution of the jacobian
     pub(crate) jac_x: Vec<f64>,
@@ -1834,18 +1987,19 @@ pub(crate) struct Buffer {
 impl Buffer {
     pub(crate) fn new(edge_count: usize, network_equations: usize) -> Self {
         return Self {
-            edge_resistances: DVector::repeat(edge_count, 0.0),
-            edge_resistances_prev: DVector::repeat(edge_count, 0.0),
-            edge_currents: DVector::repeat(edge_count, 0.0),
-            edge_currents_prev: DVector::repeat(edge_count, 0.0),
-            edge_voltages: DVector::repeat(edge_count, 0.0),
-            edge_voltages_prev: DVector::repeat(edge_count, 0.0),
-            x: DVector::repeat(network_equations, 0.0),
-            f_x: DVector::repeat(network_equations, 0.0),
-            x_for_jac: DVector::repeat(network_equations, 0.0),
-            f_x_for_jac: DVector::repeat(network_equations, 0.0),
-            jac: DMatrix::repeat(network_equations, network_equations, 0.0),
-            coefficients: Some(DMatrix::repeat(network_equations, network_equations, 0.0)),
+            edge_resistances: vec![0.0; edge_count],
+            edge_resistances_prev: vec![0.0; edge_count],
+            coefficient_values: vec![0.0; edge_count],
+            edge_currents: vec![0.0; edge_count],
+            edge_currents_prev: vec![0.0; edge_count],
+            edge_voltages: vec![0.0; edge_count],
+            edge_voltages_prev: vec![0.0; edge_count],
+            x: vec![0.0; network_equations],
+            f_x: vec![0.0; network_equations],
+            x_for_jac: vec![0.0; network_equations],
+            f_x_for_jac: vec![0.0; network_equations],
+            jac: Matrix::repeat(network_equations, network_equations, 0.0),
+            lu: crate::linalg::LuWorkspace::new(network_equations),
             jac_x: vec![0.0; network_equations],
             jac_f_x: vec![0.0; network_equations],
         };
@@ -1872,7 +2026,6 @@ impl Buffer {
 mod tests {
 
     use super::*;
-    use crate::MeshAnalysis;
 
     #[test]
     fn test_network_excitation() {
@@ -1882,7 +2035,7 @@ mod tests {
             second_curr: CurrentSources,
             second_volt: VoltageSources,
         ) {
-            let mut mat = DMatrix::repeat(3, 7, 0.0);
+            let mut mat = Matrix::repeat(3, 7, 0.0);
             mat[(0, 5)] = 1.0;
             mat[(1, 0)] = 1.0;
             let edge_types = &[
@@ -1896,7 +2049,14 @@ mod tests {
             ];
             let mut exc_calculator = NetworkExcitation::new(mat);
             {
-                exc_calculator.calculate(&[], &[], &first_curr, &first_volt, edge_types);
+                exc_calculator.calculate(
+                    &[],
+                    &[],
+                    &first_curr,
+                    &first_volt,
+                    edge_types,
+                    usize::MAX,
+                );
 
                 let edge_exc: Vec<f64> =
                     exc_calculator.edges().as_slice().iter().cloned().collect();
@@ -1912,7 +2072,14 @@ mod tests {
             }
 
             {
-                exc_calculator.calculate(&[], &[], &second_curr, &second_volt, edge_types);
+                exc_calculator.calculate(
+                    &[],
+                    &[],
+                    &second_curr,
+                    &second_volt,
+                    edge_types,
+                    usize::MAX,
+                );
 
                 let edge_exc: Vec<f64> =
                     exc_calculator.edges().as_slice().iter().cloned().collect();
@@ -1968,17 +2135,26 @@ mod tests {
 
     #[test]
     fn test_coefficient_matrix() {
-        let mut coeff_mat = DMatrix::repeat(3, 3, 0.0);
+        let mut coeff_mat = Matrix::repeat(3, 3, 0.0);
         coeff_mat[(0, 0)] = 1.0;
 
-        let mut matrix = DMatrix::repeat(3, 3, Vec::new());
-        matrix[(1, 1)] = vec![0.0, 1.0, 1.0, 1.0];
-        matrix[(2, 2)] = vec![1.0, 1.0, 0.0, 0.0];
-        matrix[(1, 2)] = vec![-1.0, 0.0, 0.0, 0.0];
-        matrix[(2, 1)] = matrix[(1, 2)].clone();
+        let mut matrix = ResistanceCoupling::new(3, 3, 4, 1);
+        matrix
+            .entry_mut(1, 1)
+            .copy_from_slice(&[0.0, 1.0, 1.0, 1.0]);
+        matrix
+            .entry_mut(2, 2)
+            .copy_from_slice(&[1.0, 1.0, 0.0, 0.0]);
+        matrix
+            .entry_mut(1, 2)
+            .copy_from_slice(&[-1.0, 0.0, 0.0, 0.0]);
+        matrix
+            .entry_mut(2, 1)
+            .copy_from_slice(&[-1.0, 0.0, 0.0, 0.0]);
 
         let mut coefficient_matrix = CoefficientMatrix::new(coeff_mat, matrix);
-        let res = coefficient_matrix.calculate::<MeshAnalysis>(&[1.5, 0.5, 2.7, 0.1]);
+        let res = coefficient_matrix
+            .calculate(&[1.5, 0.5, 2.7, 0.1], ParallelismThresholds::sequential());
 
         approx::assert_abs_diff_eq!(res[(0, 0)], 1.0, epsilon = 1e-3);
         approx::assert_abs_diff_eq!(res[(1, 0)], 0.0, epsilon = 1e-3);

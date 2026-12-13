@@ -5,7 +5,7 @@ This module revolves around the [`MeshAnalysis`] struct which implements the
 [`NetworkAnalysis`] trait. See the struct documentation for details.
 */
 
-use na::DMatrix;
+use crate::matrix::Matrix;
 use petgraph::visit::EdgeRef;
 
 use crate::{MatrixView, MatrixViewMut};
@@ -55,8 +55,8 @@ pub struct MeshAnalysis {
     coefficient_matrix: CoefficientMatrix,
 
     // Coupling matrices
-    edge_to_mesh: DMatrix<f64>, // Each row corresponds to a mesh
-    unknowns_to_edge_currents: DMatrix<f64>,
+    edge_to_mesh: Matrix<f64>, // Each row corresponds to a mesh
+    unknowns_to_edge_currents: Matrix<f64>,
     resistance_coupling: std::sync::Arc<ResistanceCoupling>,
     edge_types: Vec<Type>,
 
@@ -80,7 +80,7 @@ impl NetworkAnalysis for MeshAnalysis {
         let edge_count = edge_to_mesh.ncols();
 
         // Add a 1.0 on the main diagonal of every current source mesh. This value will not be changed later.
-        let mut coeff_mat = DMatrix::repeat(mesh_count, mesh_count, 0.0);
+        let mut coeff_mat = Matrix::repeat(mesh_count, mesh_count, 0.0);
         for mesh in 0..number_current_source_meshes {
             coeff_mat[(mesh, mesh)] = 1.0;
         }
@@ -132,11 +132,14 @@ impl NetworkAnalysis for MeshAnalysis {
 }
 
 impl NetworkAnalysisPriv for MeshAnalysis {
-    fn calculate_edge_currents_and_voltages(&mut self) {
+    fn calculate_edge_currents_and_voltages(&mut self, threshold: usize) {
         // Edge currents
-        self.buf
-            .edge_currents
-            .gemm(1.0, &self.unknowns_to_edge_currents, &self.buf.x, 0.0);
+        crate::linalg::gemv(
+            &mut self.buf.edge_currents,
+            &self.unknowns_to_edge_currents,
+            &self.buf.x,
+            threshold,
+        );
 
         // ===================================================================
         // Edge voltages
@@ -197,8 +200,8 @@ impl NetworkAnalysisPriv for MeshAnalysis {
     ) -> (
         &'a mut NetworkExcitation,
         &'a mut CoefficientMatrix,
-        &'a DMatrix<f64>,
-        &'a DMatrix<f64>,
+        &'a Matrix<f64>,
+        &'a Matrix<f64>,
         &'a ResistanceCoupling,
         &'a [Type],
         &'a mut Buffer,
@@ -214,8 +217,8 @@ impl NetworkAnalysisPriv for MeshAnalysis {
         );
     }
 
-    fn combine_resistance_and_coupling(edge: f64, coupling: f64) -> f64 {
-        coupling * edge
+    fn prepare_coefficient_values(_edge_types: &[Type], resistances: &[f64], output: &mut [f64]) {
+        output.copy_from_slice(resistances);
     }
 }
 
@@ -425,13 +428,13 @@ The first `n` meshes are current source meshes, where `n` is the second value
 returned from this function. The matrix elements are f64 since this reduces the
 need for type conversions.
  */
-fn coupling_edge_to_mesh(network: &Network) -> (DMatrix<f64>, usize) {
+fn coupling_edge_to_mesh(network: &Network) -> (Matrix<f64>, usize) {
     let spanning_tree = find_spanning_tree(network.graph());
 
     // Build the coupling matrix
     let edge_count = network.graph().edge_count();
     let mesh_count = spanning_tree.independent_branches.len();
-    let mut edge_to_mesh: DMatrix<f64> = DMatrix::repeat(mesh_count, edge_count, 0.0);
+    let mut edge_to_mesh: Matrix<f64> = Matrix::repeat(mesh_count, edge_count, 0.0);
 
     for (mesh, branch) in spanning_tree.independent_branches.iter().enumerate() {
         // Add the elements of the independent branch
@@ -497,15 +500,15 @@ fn coupling_edge_to_mesh(network: &Network) -> (DMatrix<f64>, usize) {
     return (edge_to_mesh, spanning_tree.number_current_source_meshes);
 }
 
-fn coupling_unknowns_to_edge_currents(_: &Network, edge_to_mesh: &DMatrix<f64>) -> DMatrix<f64> {
+fn coupling_unknowns_to_edge_currents(_: &Network, edge_to_mesh: &Matrix<f64>) -> Matrix<f64> {
     return edge_to_mesh.transpose();
 }
 
 fn coupling_edge_to_mesh_resistance(
     network: &Network,
-    edge_to_mesh: &DMatrix<f64>,
+    edge_to_mesh: &Matrix<f64>,
     number_current_source_meshes: usize,
-) -> DMatrix<Vec<f64>> {
+) -> ResistanceCoupling {
     let mesh_count = edge_to_mesh.nrows();
     let edge_count = edge_to_mesh.ncols();
 
@@ -514,18 +517,18 @@ fn coupling_edge_to_mesh_resistance(
     the number of columns and the number of rows is equal to that of the mesh_matrix.
     The depth equals the number of edges.
     */
-    let mut edge_to_mesh_resistance = DMatrix::repeat(mesh_count, mesh_count, Vec::new());
+    let mut edge_to_mesh_resistance = ResistanceCoupling::new(
+        mesh_count,
+        mesh_count,
+        edge_count,
+        number_current_source_meshes,
+    );
 
     // Current source meshes don't need to be populated. Hence, populating the meshes starts at "number_current_source_meshes"
     for mesh in number_current_source_meshes..mesh_count {
-        // Add the edge vector for this entire row
-        for ii in 0..mesh_count {
-            edge_to_mesh_resistance[(mesh, ii)] = vec![0.0; edge_count];
-        }
-
         // Iterate through all edges. For each edge, check if it is included in the current mesh and in all other meshes.
         for other_mesh in 0..mesh_count {
-            let edge_vec = &mut edge_to_mesh_resistance[(mesh, other_mesh)];
+            let edge_vec = edge_to_mesh_resistance.entry_mut(mesh, other_mesh);
             for (edge_idx, (edge, edge_type)) in edge_vec
                 .iter_mut()
                 .zip(network.graph().edge_weights())
@@ -543,13 +546,13 @@ fn coupling_edge_to_mesh_resistance(
 
 fn coupling_excitation_edge_to_mesh(
     network: &Network,
-    edge_to_mesh: &DMatrix<f64>,
+    edge_to_mesh: &Matrix<f64>,
     number_current_source_meshes: usize,
-) -> DMatrix<f64> {
+) -> Matrix<f64> {
     let mesh_count = edge_to_mesh.nrows();
     let edge_count = edge_to_mesh.ncols();
 
-    let mut excitation_edge_to_mesh: DMatrix<f64> = DMatrix::repeat(mesh_count, edge_count, 0.0);
+    let mut excitation_edge_to_mesh: Matrix<f64> = Matrix::repeat(mesh_count, edge_count, 0.0);
 
     for edge in network.graph().edge_references() {
         // The first `number_current_source_meshes` elements of the excitation matrix includes current excitations.
@@ -570,7 +573,7 @@ fn coupling_excitation_edge_to_mesh(
     return excitation_edge_to_mesh;
 }
 
-fn edge_is_on_independent_branch(edge_to_mesh: &DMatrix<f64>, edge: usize) -> bool {
+fn edge_is_on_independent_branch(edge_to_mesh: &Matrix<f64>, edge: usize) -> bool {
     let mut occurences = 0;
     for mesh in 0..edge_to_mesh.nrows() {
         if edge_to_mesh[(mesh, edge)] != 0.0 {

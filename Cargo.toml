@@ -9,7 +9,7 @@ repository = "https://github.com/StefanMathis/network_analysis.git"
 
 [dependencies]
 petgraph = { version = "0.8.3", features = ["rayon"]}
-nalgebra = {version = "0.32"}
+faer = { version = "0.24.4", default-features = false, features = ["std", "rayon", "linalg"] }
 rayon = "1.5"
 cart_lin = { version = "0.2.1"}
 approx = "0.5.1"

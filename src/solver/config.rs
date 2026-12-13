@@ -233,7 +233,8 @@ impl AdaptiveSourceStepping {
 }
 
 /**
-Solver parameters used in the [`NetworkAnalysis::solve`] function.
+Solver parameters used in the
+[`NetworkAnalysis::solve`](crate::NetworkAnalysis::solve) function.
 
 For a nonlinear network, the solver starts with estimates for the unknown
 currents and voltages, calculates the resulting component values, and repeats

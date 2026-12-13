@@ -10,7 +10,7 @@
 [`VoltageSources`]: crate::shared::VoltageSources
 [`Resistances`]: crate::shared::Resistances
 [`Solution`]: crate::shared::Solution
-[`SolverConfig`]: crate::shared::SolverConfig
+[`SolverConfig`]: crate::SolverConfig
 [`SolverAlgorithm`]: crate::SolverAlgorithm
 [`SourceStepping`]: crate::SourceStepping
 [`Type`]: crate::network::Type

@@ -465,7 +465,8 @@ pub trait NetworkAnalysis: Sized {
     can be solved directly if `A` and `b` (resistances and excitations) are
     constant. Otherwise, the solver uses the algorithm selected by
     [`SolverConfig::algorithm`]. The default is Newton–Raphson with backtracking
-    and source stepping on failure. See [`SolverAlgorithm`] for alternatives.
+    and source stepping on failure. See
+    [`SolverAlgorithm`](crate::SolverAlgorithm) for alternatives.
 
     This method expects the following mandatory information:
 
@@ -663,8 +664,10 @@ pub trait NetworkAnalysis: Sized {
     [`solve`](SolveBuilder::solve) is called. See [`State`] for the callback
     contract and [`NetworkAnalysis::solve`] for the remaining inputs.
 
-    This method only has an effect if the selected [`SolverAlgorithm`] of the
-    [`SolverConfig`] uses an Jacobian (like [`SolverAlgorithm::NewtonRaphson`]).
+    This method only has an effect if the selected
+    [`SolverAlgorithm`](crate::SolverAlgorithm) of the [`SolverConfig`] uses an
+    Jacobian (like
+    [`SolverAlgorithm::NewtonRaphson`](crate::SolverAlgorithm::NewtonRaphson).
      */
     fn with_custom_jacobian<'a>(
         &'a mut self,
@@ -795,8 +798,10 @@ impl<'a, N: NetworkAnalysis> SolveBuilder<'a, N> {
     [`State`]. It must overwrite every entry it relies on; see [`State`] for the
     output-buffer contract and an example callback.
 
-    This method only has an effect if the selected [`SolverAlgorithm`] of the
-    [`SolverConfig`] uses an Jacobian (like [`SolverAlgorithm::NewtonRaphson`]).
+    This method only has an effect if the selected
+    [`SolverAlgorithm`](crate::SolverAlgorithm) of the [`SolverConfig`] uses an
+    Jacobian (like
+    [`SolverAlgorithm::NewtonRaphson`](crate::SolverAlgorithm::NewtonRaphson)).
 
     # Examples
 

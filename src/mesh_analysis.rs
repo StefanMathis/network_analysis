@@ -8,7 +8,7 @@ This module revolves around the [`MeshAnalysis`] struct which implements the
 use crate::matrix::Matrix;
 use petgraph::visit::EdgeRef;
 
-use crate::{MatrixView, MatrixViewMut};
+use crate::{MatrixView, MatrixViewMut, SolverConfig};
 use crate::{network::*, shared::*};
 
 /**

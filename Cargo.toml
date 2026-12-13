@@ -11,7 +11,6 @@ repository = "https://github.com/StefanMathis/network_analysis.git"
 petgraph = { version = "0.8.3", features = ["rayon"]}
 faer = { version = "0.24.4", default-features = false, features = ["std", "rayon", "linalg"] }
 rayon = "1.5"
-approxim = "0.6.10"
 serde-value = { version = "0.7", optional = true }
 serde = { version = "1", features = ["derive", "rc"], optional = true }
 embed-doc-image = { version = "0.1.4", optional = true }
@@ -22,6 +21,7 @@ serde = ["dep:serde", "petgraph/serde-1", "serde-value"]
 doc-images = ["dep:embed-doc-image"]
 
 [dev-dependencies]
+approxim = "0.6.10"
 network_analysis = { path = ".", features = ["serde"] }
 
 [package.metadata.docs.rs]

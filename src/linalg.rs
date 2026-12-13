@@ -1,5 +1,6 @@
 //! Linear algebra backend boundary for `faer`.
 
+use crate::ParallelismThresholds;
 use crate::matrix::Matrix;
 use faer::Mat;
 use faer::linalg::solvers::Solve;
@@ -35,7 +36,7 @@ pub(crate) fn solve(
     workspace: &mut LuWorkspace,
     matrix: &mut Matrix,
     rhs: &mut [f64],
-    thresholds: super::shared::ParallelismThresholds,
+    thresholds: ParallelismThresholds,
 ) -> bool {
     let n = matrix.nrows();
     if n != matrix.ncols() || rhs.len() != n {

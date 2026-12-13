@@ -8,7 +8,7 @@ This module revolves around the [`NodalAnalysis`] struct which implements the
 use crate::matrix::Matrix;
 use petgraph::visit::EdgeRef;
 
-use crate::MatrixView;
+use crate::{MatrixView, SolverConfig};
 use crate::{network::*, shared::*};
 
 /**

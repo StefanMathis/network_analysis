@@ -11,7 +11,9 @@ mod newton_raphson;
 mod picard;
 
 pub use anderson::AndersonConfig;
-pub use config::{AdaptiveSourceStepping, SolverAlgorithm, SourceStepping};
+pub use config::{
+    AdaptiveSourceStepping, ParallelismThresholds, SolverAlgorithm, SolverConfig, SourceStepping,
+};
 pub(crate) use instance::IterationContext;
 pub use newton_raphson::{LineSearch, NewtonRaphsonConfig};
 pub use picard::PicardConfig;

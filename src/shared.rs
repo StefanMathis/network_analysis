@@ -10,6 +10,7 @@ and solving as well as the corresponding [`SolveError`].
 as three aliases [`Resistances`], [`CurrentSources`] and [`VoltageSources`].
 */
 
+use crate::{MatrixView, MatrixViewMut};
 use crate::{Type, finite_diff::central_jacobian, network::Network};
 use approx::ulps_eq;
 use na::{DMatrix, DVector};
@@ -17,6 +18,8 @@ use rayon::prelude::*;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use std::marker::PhantomData;
+use std::ops::Index;
+use std::sync::Arc;
 
 /**
 An error returned from a failed call to [`solve`](`NetworkAnalysis::solve`).
@@ -397,6 +400,9 @@ Trait which defines functionality shared between
 [`MeshAnalysis`](crate::MeshAnalysis) and [`NodalAnalysis`](crate::NodalAnalysis).
  */
 pub trait NetworkAnalysis: Sized {
+    /// The analysis formulation implemented by this type.
+    const METHOD: AnalysisMethod;
+
     /**
     Creates a new [`MeshAnalysis`](crate::MeshAnalysis) or [`NodalAnalysis`](crate::NodalAnalysis) instance from the given network.
     Since the network has already been checked during its creation, this operation is infallible.
@@ -428,7 +434,8 @@ pub trait NetworkAnalysis: Sized {
     - `initial_edge_currents`: If provided, these values will be used for the initial guess of the edge currents
     (in further iterations, the Newton-Raphson algorithm calculates the edge currents). If not provided,
     the initial guess is 0 for all edges. See bullet point `initial_edge_resistances` for further information.
-    - `jacobian`: See [`JacobianData`].
+    - `jacobian`: Optional callback receiving a mutable Jacobian view and immutable [`State`].
+      See the documentation of [`State`] for an example for the callback.
 
     Lastly, the Newton-Raphson algorithm requires some configuration parameters:
     - `config`: See [`SolverConfig`]. This struct provides reasonable defaults via its [`Default`] implementation.
@@ -525,7 +532,7 @@ pub trait NetworkAnalysis: Sized {
         voltage_src: VoltageSources,
         initial_edge_resistances: Option<&[f64]>,
         initial_edge_currents: Option<&[f64]>,
-        jacobian: Option<&mut (dyn for<'b> FnMut(JacobianData<'b>) + 'a)>,
+        jacobian: Option<&mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError>;
 
@@ -557,6 +564,8 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
         &'a mut NetworkExcitation,
         &'a mut CoefficientMatrix,
         &'a DMatrix<f64>,
+        &'a DMatrix<f64>,
+        &'a ResistanceCoupling,
         &'a [Type],
         &'a mut Buffer,
     );
@@ -573,12 +582,12 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
         voltage_src: VoltageSources,
         initial_edge_resistances: Option<&[f64]>,
         initial_edge_currents: Option<&[f64]>,
-        mut jacobian: Option<&mut (dyn for<'b> FnMut(JacobianData<'b>) + 'a)>,
+        mut jacobian: Option<&mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError> {
         // Limit scope of split_mut borrows.
         {
-            let (network_excitation, _, _, edge_types, buf) = self.split_mut();
+            let (network_excitation, _, _, _, _, edge_types, buf) = self.split_mut();
 
             // Check the input
             current_src.check(edge_types)?;
@@ -611,7 +620,8 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
 
         // Limit scope of split_mut borrows.
         {
-            let (network_excitation, coefficient_matrix, _, edge_types, buf) = self.split_mut();
+            let (network_excitation, coefficient_matrix, _, _, _, edge_types, buf) =
+                self.split_mut();
 
             // The following procedure is structured according to figure 5.12 in:
             // Mathis, S.: Permanentmagneterregte Line-Start-Antriebe in Ferrittechnik,
@@ -684,8 +694,15 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
 
             // Limit scope of split_mut borrows.
             {
-                let (network_excitation, coefficient_matrix, edge_to_system, edge_types, buf) =
-                    self.split_mut();
+                let (
+                    network_excitation,
+                    coefficient_matrix,
+                    edge_to_system,
+                    unknowns_to_edges,
+                    resistance_coupling,
+                    edge_types,
+                    buf,
+                ) = self.split_mut();
 
                 // Block 3: Generate initial values of the "-1" iteration
                 if iter_count == 0 {
@@ -751,20 +768,43 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
                 // Block 9: Calculate the Jacobian
                 match jacobian.as_mut() {
                     Some(jac_fn) => {
-                        jac_fn(JacobianData {
-                            jacobian: &mut buf.jac,
-                            coefficient_matrix,
-                            unknowns: &buf.x,
-                            edge_types: edge_types,
-                            edge_to_system,
-                            excitation: network_excitation.network(),
-                            edge_resistances: &buf.edge_resistances,
-                            edge_resistances_prev: &buf.edge_resistances_prev,
-                            edge_currents: &buf.edge_currents,
-                            edge_currents_prev: &buf.edge_currents_prev,
-                            edge_voltages: &buf.edge_voltages,
-                            edge_voltages_prev: &buf.edge_voltages_prev,
-                        });
+                        let jacobian_rows = buf.jac.nrows();
+                        let jacobian_cols = buf.jac.ncols();
+                        jac_fn(
+                            MatrixViewMut::new(
+                                buf.jac.as_mut_slice(),
+                                jacobian_rows,
+                                jacobian_cols,
+                            ),
+                            State {
+                                method: Self::METHOD,
+                                coefficient_matrix: coefficient_matrix.as_slice(),
+                                coefficient_matrix_shape: (
+                                    coefficient_matrix.nrows(),
+                                    coefficient_matrix.ncols(),
+                                ),
+                                unknowns: buf.x.as_slice(),
+                                excitation: network_excitation.network().as_slice(),
+                                edge_to_system: edge_to_system.as_slice(),
+                                edge_to_system_shape: (
+                                    edge_to_system.nrows(),
+                                    edge_to_system.ncols(),
+                                ),
+                                unknowns_to_edges: unknowns_to_edges.as_slice(),
+                                unknowns_to_edges_shape: (
+                                    unknowns_to_edges.nrows(),
+                                    unknowns_to_edges.ncols(),
+                                ),
+                                resistance_coupling,
+                                edge_types,
+                                edge_resistances: buf.edge_resistances.as_slice(),
+                                edge_resistances_prev: buf.edge_resistances_prev.as_slice(),
+                                edge_currents: buf.edge_currents.as_slice(),
+                                edge_currents_prev: buf.edge_currents_prev.as_slice(),
+                                edge_voltages: buf.edge_voltages.as_slice(),
+                                edge_voltages_prev: buf.edge_voltages_prev.as_slice(),
+                            },
+                        );
                     }
                     None => {
                         // Define the Jacobian function as f(x) = Ax - b, where A is the system matrix,
@@ -826,7 +866,7 @@ pub(crate) trait NetworkAnalysisPriv: NetworkAnalysis {
             }
         }
 
-        let (_, _, _, edge_types, buf) = self.split_mut();
+        let (_, _, _, _, _, edge_types, buf) = self.split_mut();
         return Ok(Solution::new(buf, edge_types, iter_count));
     }
 }
@@ -1206,9 +1246,18 @@ impl<'a, T: DeriveEdgeType> EdgeValueInputs<'a, T> {
     }
 }
 
+/// Mesh-current or modified-node analysis formulation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnalysisMethod {
+    /// Mesh-current analysis.
+    Mesh,
+    /// Modified nodal analysis.
+    Nodal,
+}
+
 /**
 A struct containing information about the nonlinear equation system (both its general structure and the concrete values of its component).
-It is provided as an input to a user-supplied Jacobian calculation function,
+[`State`] provides this information to a user-supplied Jacobian calculation function.
 
 The network solver tries to solve the general matrix equation `A * x = b`, with `A` being the coefficient matrix,
 `x` being the unknowns (the mesh currents for [`MeshAnalysis`](`crate::MeshAnalysis`) or the node potential for [`NodalAnalysis`](`crate::NodalAnalysis`)
@@ -1268,29 +1317,28 @@ Therefore, the following formula results for deriving any matrix element by x:
 `dA[row, col]/dx[row] = d(edge_current[0])/dx[row] * d(edge_resistance[0])/d(edge_current[0]) + d(edge_current[1])/dx[row] * d(edge_resistance[1])/d(edge_current[1]) + ...`
 The value of `d(edge_current[edge])/dx[row]` is equal to `-data.edge_to_system[(row, edge)]` (which describes the coupling between meshes and edges).
 */
-fn calc_jacobian(data: JacobianData<'_>) {
-    let ncols = data.jacobian.ncols();
-    let nrows = data.jacobian.nrows();
-    let nedges = data.edge_types.len();
+fn calc_jacobian(mut jacobian: MatrixViewMut<'_>, state: State<'_>) {
+    let ncols = jacobian.ncols();
+    let nrows = jacobian.nrows();
+    let nedges = state.edge_types().len();
 
-    // DMatrix is column-major
     for col in 0..ncols {
         for row in 0..nrows {
-            let mut sum = data.coefficient_matrix[(row, col)]; // this is A[row, col] from the function docstring
-            for (edge, edge_type) in data.edge_types.iter().enumerate() {
+            let mut sum = state.coefficient_matrix()[(row, col)]; // this is A[row, col] from the function docstring
+            for (edge, edge_type) in state.edge_types().iter().enumerate() {
                 // Filter out excitation edges
                 if Type::Resistance == *edge_type {
                     // Read out the negative coupling from the system matrix
-                    let coupling = -data.edge_to_system[(row, edge)];
+                    let coupling = -state.edge_to_system()[(row, edge)];
 
                     // Derivative of `edge_currents[idx].powi(2)` is:
-                    let derivative = coupling * 2.0 * data.edge_currents[edge];
+                    let derivative = coupling * 2.0 * state.edge_currents()[edge];
 
                     // Add to entry
                     sum += derivative;
                 }
             }
-            data.jacobian[(row, col)] = sum;
+            jacobian[(row, col)] = sum;
         }
     }
 }
@@ -1309,36 +1357,162 @@ for (curr_fd, curr_an) in edge_currents_fd.iter().cloned().zip(edge_currents_an.
     approx::assert_abs_diff_eq!(curr_fd, curr_an, epsilon = 1e-6);
 }
 ```
- */
-pub struct JacobianData<'a> {
-    /// Jacobian buffer. The user supplied-function is expected to populate this matrix.
-    pub jacobian: &'a mut DMatrix<f64>,
-    /// The `A` in `A * x = b`
-    pub coefficient_matrix: &'a DMatrix<f64>,
-    /// The `x` in `A * x = b`
-    pub unknowns: &'a DVector<f64>,
-    /// The `b` in `A * x = b`
-    pub excitation: &'a DVector<f64>,
-    /**
-    This is the system structure matrix ([`MeshAnalysis::edge_to_mesh`](`crate::MeshAnalysis::edge_to_mesh`) or
-    [`NodalAnalysis::edge_to_node`](`crate::NodalAnalysis::edge_to_node`)). It contains all information regarding
-    the structure of the equation system, please see the documentation of the respective methods for more.
-     */
-    pub edge_to_system: &'a DMatrix<f64>,
-    /// Edge types of the network.
-    pub edge_types: &'a [Type],
-    /// Edge resistance calculated in the current iteration
-    pub edge_resistances: &'a DVector<f64>,
-    /// Edge resistance calculated in the last iteration.
-    pub edge_resistances_prev: &'a DVector<f64>,
-    /// Current through the edges calculated in the current iteration
-    pub edge_currents: &'a DVector<f64>,
-    /// Current through the edges calculated in the last iteration
-    pub edge_currents_prev: &'a DVector<f64>,
-    /// Voltage drop over the edges calculated in the current iteration.
-    pub edge_voltages: &'a DVector<f64>,
-    /// Voltage drop over the edges calculated in the last iteration.
-    pub edge_voltages_prev: &'a DVector<f64>,
+*/
+/// Immutable snapshot of the nonlinear system state passed to a custom Jacobian.
+///
+/// Matrix accessors and iterators follow the column-major ordering documented by
+/// [`MatrixView`]. Vector accessors return ordinary slices.
+pub struct State<'a> {
+    method: AnalysisMethod,
+    coefficient_matrix: &'a [f64],
+    coefficient_matrix_shape: (usize, usize),
+    unknowns: &'a [f64],
+    excitation: &'a [f64],
+    edge_to_system: &'a [f64],
+    edge_to_system_shape: (usize, usize),
+    unknowns_to_edges: &'a [f64],
+    unknowns_to_edges_shape: (usize, usize),
+    resistance_coupling: &'a ResistanceCoupling,
+    edge_types: &'a [Type],
+    edge_resistances: &'a [f64],
+    edge_resistances_prev: &'a [f64],
+    edge_currents: &'a [f64],
+    edge_currents_prev: &'a [f64],
+    edge_voltages: &'a [f64],
+    edge_voltages_prev: &'a [f64],
+}
+
+impl<'a> State<'a> {
+    /// Analysis formulation represented by this state.
+    pub fn analysis_method(&self) -> AnalysisMethod {
+        self.method
+    }
+    /// Coefficient matrix `A` in `A * x = b`.
+    pub fn coefficient_matrix(&self) -> MatrixView<'a> {
+        MatrixView::new(
+            self.coefficient_matrix,
+            self.coefficient_matrix_shape.0,
+            self.coefficient_matrix_shape.1,
+        )
+    }
+    /// Current unknown vector `x` (mesh currents or node potentials and source currents).
+    pub fn unknowns(&self) -> &'a [f64] {
+        self.unknowns
+    }
+    /// Excitation vector `b`.
+    pub fn excitation(&self) -> &'a [f64] {
+        self.excitation
+    }
+    /// Structural coupling between edges and equations.
+    pub fn edge_to_system(&self) -> MatrixView<'a> {
+        MatrixView::new(
+            self.edge_to_system,
+            self.edge_to_system_shape.0,
+            self.edge_to_system_shape.1,
+        )
+    }
+    /// Transformation from unknowns to edge currents (mesh) or voltages (nodal).
+    pub fn unknowns_to_edges(&self) -> MatrixView<'a> {
+        MatrixView::new(
+            self.unknowns_to_edges,
+            self.unknowns_to_edges_shape.0,
+            self.unknowns_to_edges_shape.1,
+        )
+    }
+    /// Per-edge coupling coefficients for the resistance- or conductance-dependent matrix.
+    pub fn resistance_coupling(&self) -> &'a ResistanceCoupling {
+        self.resistance_coupling
+    }
+    /// Edge types.
+    pub fn edge_types(&self) -> &'a [Type] {
+        self.edge_types
+    }
+    /// Edge resistances in the current iteration.
+    pub fn edge_resistances(&self) -> &'a [f64] {
+        self.edge_resistances
+    }
+    /// Edge resistances in the previous iteration.
+    pub fn edge_resistances_prev(&self) -> &'a [f64] {
+        self.edge_resistances_prev
+    }
+    /// Edge currents in the current iteration.
+    pub fn edge_currents(&self) -> &'a [f64] {
+        self.edge_currents
+    }
+    /// Edge currents in the previous iteration.
+    pub fn edge_currents_prev(&self) -> &'a [f64] {
+        self.edge_currents_prev
+    }
+    /// Edge voltages in the current iteration.
+    pub fn edge_voltages(&self) -> &'a [f64] {
+        self.edge_voltages
+    }
+    /// Edge voltages in the previous iteration.
+    pub fn edge_voltages_prev(&self) -> &'a [f64] {
+        self.edge_voltages_prev
+    }
+}
+
+/// Edge-wise coupling coefficients indexed as a two-dimensional matrix.
+///
+/// Each matrix entry is a slice containing one coefficient per edge. Iteration
+/// visits entries in column-major order.
+#[derive(Debug, Clone)]
+pub struct ResistanceCoupling {
+    entries: Vec<Vec<f64>>,
+    nrows: usize,
+    ncols: usize,
+    edge_count: usize,
+}
+
+impl ResistanceCoupling {
+    /// Number of rows.
+    pub fn nrows(&self) -> usize {
+        self.nrows
+    }
+    /// Number of columns.
+    pub fn ncols(&self) -> usize {
+        self.ncols
+    }
+    /// Number of edges represented by each nonempty coefficient slice.
+    pub fn edge_count(&self) -> usize {
+        self.edge_count
+    }
+    /// Iterates over coefficient slices in column-major order.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &[f64]> {
+        self.entries.iter().map(Vec::as_slice)
+    }
+    /// Returns the coefficient slice at `(row, column)`, or `None` if out of bounds.
+    pub fn get(&self, row: usize, col: usize) -> Option<&[f64]> {
+        if row < self.nrows && col < self.ncols {
+            self.entries.get(col * self.nrows + row).map(Vec::as_slice)
+        } else {
+            None
+        }
+    }
+}
+
+impl From<DMatrix<Vec<f64>>> for ResistanceCoupling {
+    fn from(matrix: DMatrix<Vec<f64>>) -> Self {
+        let nrows = matrix.nrows();
+        let ncols = matrix.ncols();
+        let entries: Vec<Vec<f64>> = matrix.iter().cloned().collect();
+        let edge_count = entries.iter().map(Vec::len).max().unwrap_or(0);
+        Self {
+            nrows,
+            ncols,
+            entries,
+            edge_count,
+        }
+    }
+}
+
+impl Index<(usize, usize)> for ResistanceCoupling {
+    type Output = [f64];
+    fn index(&self, (row, col): (usize, usize)) -> &Self::Output {
+        self.get(row, col)
+            .expect("resistance coupling index out of bounds")
+    }
 }
 
 /**
@@ -1347,14 +1521,15 @@ Struct to calculate the coefficient / system matrix (the `A` in `A * x = b`).
 #[derive(Debug, Clone)]
 pub(crate) struct CoefficientMatrix {
     coefficient_matrix: DMatrix<f64>,
-    edge_to_network_resistance: DMatrix<Vec<f64>>,
+    edge_to_network_resistance: Arc<ResistanceCoupling>,
 }
 
 impl CoefficientMatrix {
     pub(crate) fn new(
         coefficient_matrix: DMatrix<f64>,
-        edge_to_network_resistance: DMatrix<Vec<f64>>,
+        edge_to_network_resistance: impl Into<ResistanceCoupling>,
     ) -> Self {
+        let edge_to_network_resistance = Arc::new(edge_to_network_resistance.into());
         assert!(coefficient_matrix.ncols() >= edge_to_network_resistance.ncols());
         assert!(coefficient_matrix.nrows() >= edge_to_network_resistance.nrows());
         return Self {
@@ -1375,11 +1550,10 @@ impl CoefficientMatrix {
         for col in 0..self.edge_to_network_resistance.ncols() {
             for row in 0..self.edge_to_network_resistance.nrows() {
                 // SAFETY: The validity of the indices has been varified in the constructor
-                let vec = unsafe { self.edge_to_network_resistance.get_unchecked((row, col)) };
-                if vec.len() > 0 {
+                let vec = &self.edge_to_network_resistance[(row, col)];
+                if !vec.is_empty() {
                     let coeff = unsafe { self.coefficient_matrix.get_unchecked_mut((row, col)) };
                     *coeff = vec
-                        .as_slice()
                         .par_iter()
                         .cloned()
                         .zip(edge_resistances.par_iter().cloned())
@@ -1393,8 +1567,8 @@ impl CoefficientMatrix {
         return &self.coefficient_matrix;
     }
 
-    pub(crate) fn edge_to_network_resistance(&self) -> &DMatrix<Vec<f64>> {
-        return &self.edge_to_network_resistance;
+    pub(crate) fn edge_to_network_resistance_arc(&self) -> &Arc<ResistanceCoupling> {
+        &self.edge_to_network_resistance
     }
 
     pub(crate) fn coefficient_matrix(&self) -> &DMatrix<f64> {

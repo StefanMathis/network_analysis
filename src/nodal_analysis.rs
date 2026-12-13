@@ -8,6 +8,7 @@ This module revolves around the [`NodalAnalysis`] struct which implements the
 use na::DMatrix;
 use petgraph::visit::EdgeRef;
 
+use crate::MatrixView;
 use crate::{network::*, shared::*};
 
 /**
@@ -57,6 +58,7 @@ pub struct NodalAnalysis {
     // Coupling matrices
     edge_to_node: DMatrix<f64>, // Each row corresponds to a node equation
     unknowns_to_edge_voltage: DMatrix<f64>,
+    resistance_coupling: std::sync::Arc<ResistanceCoupling>,
     zero_potential_node: usize,
     edge_types: Vec<Type>,
 
@@ -65,6 +67,8 @@ pub struct NodalAnalysis {
 }
 
 impl NetworkAnalysis for NodalAnalysis {
+    const METHOD: AnalysisMethod = AnalysisMethod::Nodal;
+
     fn new(network: &Network) -> Self {
         let (edge_to_node, zero_potential_node) = coupling_edge_to_node(network);
         let unknowns_to_edge_voltage = coupling_unknowns_to_edge_voltage(network, &edge_to_node);
@@ -80,11 +84,15 @@ impl NetworkAnalysis for NodalAnalysis {
 
         let number_node_equations = coeff_mat.ncols();
 
+        let coefficient_matrix = CoefficientMatrix::new(coeff_mat, edge_to_node_resistance);
+        let resistance_coupling =
+            std::sync::Arc::clone(&coefficient_matrix.edge_to_network_resistance_arc());
         return NodalAnalysis {
             network_excitation: NetworkExcitation::new(edge_to_node_exc),
-            coefficient_matrix: CoefficientMatrix::new(coeff_mat, edge_to_node_resistance),
+            coefficient_matrix,
             edge_to_node,
             unknowns_to_edge_voltage,
+            resistance_coupling,
             zero_potential_node,
             edge_types,
             buf: Buffer::new(network.graph().edge_count(), number_node_equations),
@@ -98,7 +106,7 @@ impl NetworkAnalysis for NodalAnalysis {
         voltage_src: VoltageSources,
         initial_edge_resistances: Option<&[f64]>,
         initial_edge_currents: Option<&[f64]>,
-        jacobian: Option<&mut (dyn for<'b> FnMut(JacobianData<'b>) + 'a)>,
+        jacobian: Option<&mut (dyn for<'b> FnMut(crate::MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError> {
         return NetworkAnalysisPriv::solve(
@@ -166,6 +174,8 @@ impl NetworkAnalysisPriv for NodalAnalysis {
         &'a mut NetworkExcitation,
         &'a mut CoefficientMatrix,
         &'a DMatrix<f64>,
+        &'a DMatrix<f64>,
+        &'a ResistanceCoupling,
         &'a [Type],
         &'a mut Buffer,
     ) {
@@ -173,6 +183,8 @@ impl NetworkAnalysisPriv for NodalAnalysis {
             &mut self.network_excitation,
             &mut self.coefficient_matrix,
             &self.edge_to_node,
+            &self.unknowns_to_edge_voltage,
+            &self.resistance_coupling,
             self.edge_types.as_slice(),
             &mut self.buf,
         );
@@ -200,8 +212,12 @@ impl NodalAnalysis {
 
     Therefore, this matrix together with [`NodalAnalysis::edge_types`] describes the entire equation system of the nodal analysis.
      */
-    pub fn edge_to_node(&self) -> &DMatrix<f64> {
-        return &self.edge_to_node;
+    pub fn edge_to_node(&self) -> MatrixView<'_> {
+        MatrixView::new(
+            self.edge_to_node.as_slice(),
+            self.edge_to_node.nrows(),
+            self.edge_to_node.ncols(),
+        )
     }
 
     /**
@@ -216,7 +232,6 @@ impl NodalAnalysis {
 
     ```
     use network_analysis::*;
-    use nalgebra::Matrix5;
 
     /*
     This creates the following network with a current source at 0
@@ -248,27 +263,32 @@ impl NodalAnalysis {
 
     // Use the conversion matrix to calculate the system matrix
     let edge_resistances = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
-    let mut system_matrix = Matrix5::from_element(0.0);
-    for (sys_elem, conv_vec) in system_matrix.iter_mut().zip(conv.iter()) {
-        *sys_elem = conv_vec.iter().zip(edge_resistances.into_iter()).map(|(factor, edge_resistance)| factor / edge_resistance).sum();
+    let mut system_matrix = [[0.0; 5]; 5];
+    for col in 0..5 {
+        for row in 0..5 {
+            system_matrix[row][col] = conv[(row, col)].iter()
+                .zip(edge_resistances)
+                .map(|(factor, edge_resistance)| factor / edge_resistance)
+                .sum();
+        }
     }
 
-    let mut expected = Matrix5::from_element(0.0);
+    let mut expected = [[0.0; 5]; 5];
 
     // Diagonals
-    expected[(0, 0)] = 1.0;
-    expected[(1, 1)] = 1.0;
-    expected[(2, 2)] = 2.0;
-    expected[(3, 3)] = 2.0;
-    expected[(4, 4)] = 3.0;
+    expected[0][0] = 1.0;
+    expected[1][1] = 1.0;
+    expected[2][2] = 2.0;
+    expected[3][3] = 2.0;
+    expected[4][4] = 3.0;
 
     // Off-diagonals
-    expected[(0, 4)] = -1.0;
-    expected[(4, 0)] = expected[(0, 4)];
-    expected[(2, 3)] = -1.0;
-    expected[(3, 2)] = expected[(2, 3)];
-    expected[(3, 4)] = -1.0;
-    expected[(4, 3)] = expected[(3, 4)];
+    expected[0][4] = -1.0;
+    expected[4][0] = expected[0][4];
+    expected[2][3] = -1.0;
+    expected[3][2] = expected[2][3];
+    expected[3][4] = -1.0;
+    expected[4][3] = expected[3][4];
     assert_eq!(system_matrix, expected);
     ```
 
@@ -276,15 +296,15 @@ impl NodalAnalysis {
 
     1) Schmidt, Lorenz-Peter; Schaller, Gerd; Martius, Siegfried: Grundlagen der Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
      */
-    pub fn edge_to_node_resistance(&self) -> &DMatrix<Vec<f64>> {
-        return self.coefficient_matrix.edge_to_network_resistance();
+    pub fn edge_to_node_resistance(&self) -> &ResistanceCoupling {
+        return &self.resistance_coupling;
     }
 
     /**
     Returns a conversion matrix from node to edge voltages.
     This function is mainly meant to be used in custom Jacobian implementations.
 
-    As explained in the docstring of [`JacobianData`], a custom Jacobian
+    As explained in the docstring of [`State`], a custom Jacobian
     function receives the node voltages as an input argument. The matrix provided by
     this function can then be used to calculate the edge currents via matrix
     multiplication:
@@ -292,8 +312,12 @@ impl NodalAnalysis {
     `C * n = e`, where `C` is this matrix, `n` is the node
     voltage vector and `e` is the edge voltage vector.
      */
-    pub fn unknowns_to_edge_voltage(&self) -> &DMatrix<f64> {
-        return &self.unknowns_to_edge_voltage;
+    pub fn unknowns_to_edge_voltage(&self) -> MatrixView<'_> {
+        MatrixView::new(
+            self.unknowns_to_edge_voltage.as_slice(),
+            self.unknowns_to_edge_voltage.nrows(),
+            self.unknowns_to_edge_voltage.ncols(),
+        )
     }
 
     /**

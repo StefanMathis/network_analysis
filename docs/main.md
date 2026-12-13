@@ -260,9 +260,9 @@ iterations).
 After selecting the appropriate analysis type, a [`MeshAnalysis`] /
 [`NodalAnalysis`] object needs to be constructed via the [`new`] method. Then,
 the behaviour of the [`CurrentSources`], [`VoltageSources`] and [`Resistances`]
-need to be described as part of the call to [`solve`]. Additionally, initial
-guesses for edge currents and resistances as well as custom Jacobian calculation
-functions may be provided (see [`JacobianData`] for an example). The solver
+need to be described as part of the call to [`solve`]. Initial guesses for edge
+currents and resistances may also be provided. A custom Jacobian callback can
+also be supplied; see [`State`] for an example. The solver
 behaviour can also be modified via [`SolverConfig`].
 
 ### 3) Analyzing the results

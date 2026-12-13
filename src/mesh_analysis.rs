@@ -8,6 +8,7 @@ This module revolves around the [`MeshAnalysis`] struct which implements the
 use na::DMatrix;
 use petgraph::visit::EdgeRef;
 
+use crate::{MatrixView, MatrixViewMut};
 use crate::{network::*, shared::*};
 
 /**
@@ -55,6 +56,7 @@ pub struct MeshAnalysis {
     // Coupling matrices
     edge_to_mesh: DMatrix<f64>, // Each row corresponds to a mesh
     unknowns_to_edge_currents: DMatrix<f64>,
+    resistance_coupling: std::sync::Arc<ResistanceCoupling>,
     edge_types: Vec<Type>,
 
     // Buffer storage
@@ -62,6 +64,8 @@ pub struct MeshAnalysis {
 }
 
 impl NetworkAnalysis for MeshAnalysis {
+    const METHOD: AnalysisMethod = AnalysisMethod::Mesh;
+
     fn new(network: &Network) -> Self {
         let (edge_to_mesh, number_current_source_meshes) = coupling_edge_to_mesh(&network);
 
@@ -85,12 +89,16 @@ impl NetworkAnalysis for MeshAnalysis {
             edge_types.push(weight);
         }
 
+        let coefficient_matrix = CoefficientMatrix::new(coeff_mat, edge_to_mesh_resistance);
+        let resistance_coupling =
+            std::sync::Arc::clone(&coefficient_matrix.edge_to_network_resistance_arc());
         return MeshAnalysis {
             edge_types,
             network_excitation: NetworkExcitation::new(edge_to_mesh_excitation),
-            coefficient_matrix: CoefficientMatrix::new(coeff_mat, edge_to_mesh_resistance),
+            coefficient_matrix,
             edge_to_mesh,
             unknowns_to_edge_currents,
+            resistance_coupling,
             buf: Buffer::new(edge_count, mesh_count),
         };
     }
@@ -102,7 +110,7 @@ impl NetworkAnalysis for MeshAnalysis {
         voltage_src: VoltageSources,
         initial_edge_resistances: Option<&[f64]>,
         initial_edge_currents: Option<&[f64]>,
-        jacobian: Option<&mut (dyn for<'b> FnMut(JacobianData<'b>) + 'a)>,
+        jacobian: Option<&mut (dyn for<'b> FnMut(MatrixViewMut<'b>, State<'b>) + 'a)>,
         config: &SolverConfig,
     ) -> Result<Solution<'a>, SolveError> {
         return NetworkAnalysisPriv::solve(
@@ -189,6 +197,8 @@ impl NetworkAnalysisPriv for MeshAnalysis {
         &'a mut NetworkExcitation,
         &'a mut CoefficientMatrix,
         &'a DMatrix<f64>,
+        &'a DMatrix<f64>,
+        &'a ResistanceCoupling,
         &'a [Type],
         &'a mut Buffer,
     ) {
@@ -196,6 +206,8 @@ impl NetworkAnalysisPriv for MeshAnalysis {
             &mut self.network_excitation,
             &mut self.coefficient_matrix,
             &self.edge_to_mesh,
+            &self.unknowns_to_edge_currents,
+            &self.resistance_coupling,
             self.edge_types.as_slice(),
             &mut self.buf,
         );
@@ -220,8 +232,12 @@ impl MeshAnalysis {
 
     Therefore, this matrix together with [`MeshAnalysis::edge_types`] describes the entire equation system of the mesh analysis.
      */
-    pub fn edge_to_mesh(&self) -> &DMatrix<f64> {
-        return &self.edge_to_mesh;
+    pub fn edge_to_mesh(&self) -> MatrixView<'_> {
+        MatrixView::new(
+            self.edge_to_mesh.as_slice(),
+            self.edge_to_mesh.nrows(),
+            self.edge_to_mesh.ncols(),
+        )
     }
 
     /**
@@ -240,7 +256,6 @@ impl MeshAnalysis {
 
     ```
     use network_analysis::*;
-    use nalgebra::Matrix2;
 
     /*
     This creates the following network with a voltage source at 0
@@ -272,16 +287,21 @@ impl MeshAnalysis {
 
     // Use the conversion matrix to calculate the system matrix
     let edge_resistances = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
-    let mut system_matrix = Matrix2::from_element(0.0);
-    for (sys_elem, conv_vec) in system_matrix.iter_mut().zip(conv.iter()) {
-        *sys_elem = conv_vec.iter().zip(edge_resistances.into_iter()).map(|(factor, edge_resistance)| factor * edge_resistance).sum();
+    let mut system_matrix = [[0.0; 2]; 2];
+    for col in 0..2 {
+        for row in 0..2 {
+            system_matrix[row][col] = conv[(row, col)].iter()
+                .zip(edge_resistances)
+                .map(|(factor, edge_resistance)| factor * edge_resistance)
+                .sum();
+        }
     }
 
     // No current sources - matrix is symmetrical
-    assert_eq!(system_matrix[(0, 0)], 3.0);
-    assert_eq!(system_matrix[(0, 1)], -1.0);
-    assert_eq!(system_matrix[(1, 0)], -1.0);
-    assert_eq!(system_matrix[(1, 1)], 4.0);
+    assert_eq!(system_matrix[0][0], 3.0);
+    assert_eq!(system_matrix[0][1], -1.0);
+    assert_eq!(system_matrix[1][0], -1.0);
+    assert_eq!(system_matrix[1][1], 4.0);
     ```
 
     # Literature
@@ -289,15 +309,15 @@ impl MeshAnalysis {
     1) Schmidt, Lorenz-Peter; Schaller, Gerd; Martius, Siegfried: Grundlagen der
     Elektrotechnik 3 - Netzwerke. 1st edition (2006). Pearson, Munich
      */
-    pub fn edge_to_mesh_resistance(&self) -> &DMatrix<Vec<f64>> {
-        return &self.coefficient_matrix.edge_to_network_resistance();
+    pub fn edge_to_mesh_resistance(&self) -> &ResistanceCoupling {
+        return &self.resistance_coupling;
     }
 
     /**
     Returns a conversion matrix from mesh to edge currents.
     This function is mainly meant to be used in custom Jacobian implementations.
 
-    As explained in the docstring of [`JacobianData`], a custom Jacobian
+    As explained in the docstring of [`State`], a custom Jacobian
     function receives the mesh currents as an input argument. The matrix provided by
     this function can then be used to calculate the edge currents via matrix
     multiplication:
@@ -305,8 +325,12 @@ impl MeshAnalysis {
     `C * m = e`, where `C` is this matrix, `m` is the mesh
     current vector and `e` is the edge current vector.
      */
-    pub fn unknowns_to_edge_currents(&self) -> &DMatrix<f64> {
-        return &self.unknowns_to_edge_currents;
+    pub fn unknowns_to_edge_currents(&self) -> MatrixView<'_> {
+        MatrixView::new(
+            self.unknowns_to_edge_currents.as_slice(),
+            self.unknowns_to_edge_currents.nrows(),
+            self.unknowns_to_edge_currents.ncols(),
+        )
     }
 
     /**

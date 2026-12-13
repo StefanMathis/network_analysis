@@ -1,6 +1,6 @@
 [package]
 name = "network_analysis"
-version = "0.2.8"
+version = "0.3.0"
 edition = "2024"
 description = "Solver for nonlinear networks based on the mesh and nodal analysis methods."
 readme = "README.md"
@@ -19,7 +19,7 @@ embed-doc-image = { version = "0.1.4", optional = true }
 
 [features]
 default = []
-serde = ["dep:serde", "nalgebra/serde-serialize", "petgraph/serde-1", "serde-value"]
+serde = ["dep:serde", "petgraph/serde-1", "serde-value"]
 doc-images = ["dep:embed-doc-image"]
 
 [dev-dependencies]

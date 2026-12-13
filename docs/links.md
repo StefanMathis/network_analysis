@@ -15,7 +15,7 @@ modify the components. -->
 [`CurrentSources`]: https://docs.rs/network_analysis/{{VERSION}}/network_analysis/shared/type.CurrentSources.html
 [`VoltageSources`]: https://docs.rs/network_analysis/{{VERSION}}/network_analysis/shared/type.VoltageSources.html
 [`Resistances`]: https://docs.rs/network_analysis/{{VERSION}}/network_analysis/shared/type.Resistances.html
-[`JacobianData`]: https://docs.rs/network_analysis/{{VERSION}}/network_analysis/shared/struct.JacobianData.html
+[`State`]: https://docs.rs/network_analysis/{{VERSION}}/network_analysis/shared/struct.State.html
 [`Solution`]: https://docs.rs/network_analysis/{{VERSION}}/network_analysis/shared/struct.Solution.html
 [`SolverConfig`]: https://docs.rs/network_analysis/{{VERSION}}/network_analysis/shared/struct.SolverConfig.html
 [`Type`]: https://docs.rs/network_analysis/{{VERSION}}/network_analysis/network/enum.Type.html

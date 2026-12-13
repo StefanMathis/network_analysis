@@ -9,7 +9,6 @@
 [`CurrentSources`]: crate::shared::CurrentSources
 [`VoltageSources`]: crate::shared::VoltageSources
 [`Resistances`]: crate::shared::Resistances
-[`JacobianData`]: crate::shared::JacobianData
 [`Solution`]: crate::shared::Solution
 [`SolverConfig`]: crate::shared::SolverConfig
 [`Type`]: crate::network::Type
@@ -33,11 +32,13 @@ extern crate nalgebra as na;
 extern crate petgraph;
 
 mod finite_diff;
+mod matrix_view;
 pub mod mesh_analysis;
 pub mod network;
 pub mod nodal_analysis;
 pub mod shared;
 
+pub use matrix_view::{MatrixView, MatrixViewMut};
 pub use mesh_analysis::*;
 pub use network::*;
 pub use nodal_analysis::*;

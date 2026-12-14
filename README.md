@@ -17,7 +17,7 @@ modify the components. -->
 [`Resistances`]: https://docs.rs/network_analysis/0.3.0/network_analysis/shared/type.Resistances.html
 [`State`]: https://docs.rs/network_analysis/0.3.0/network_analysis/shared/struct.State.html
 [`Solution`]: https://docs.rs/network_analysis/0.3.0/network_analysis/shared/struct.Solution.html
-[`SolverConfig`]: https://docs.rs/network_analysis/0.3.0/network_analysis/shared/struct.SolverConfig.html
+[`SolverConfig`]: https://docs.rs/network_analysis/0.3.0/network_analysis/struct.SolverConfig.html
 [`SolverAlgorithm`]: https://docs.rs/network_analysis/0.3.0/network_analysis/enum.SolverAlgorithm.html
 [`SourceStepping`]: https://docs.rs/network_analysis/0.3.0/network_analysis/enum.SourceStepping.html
 [`SolveBuilder`]: https://docs.rs/network_analysis/0.3.0/network_analysis/shared/struct.SolveBuilder.html
